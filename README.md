@@ -81,8 +81,6 @@ instrument has a key of its own.
 
 - **[Play it in your browser](https://hiddenforest-ent.github.io/vibe-zoo/)** first, on a phone or a computer. No FM-1 needed.
 - **Install it:** get the file from [Releases](https://github.com/hiddenforest-ent/vibe-zoo/releases/latest) and follow [INSTALL.md](INSTALL.md). Make a backup first. It is free and at your own risk.
-  This page and the browser version are for 1.1. As long as Releases says 1.0, the 1.1 file is still on its way: in 1.0 the
-  black keys play effects from the start, and **OCT-** and **OCT+** work the other way round.
 - **Learn it:** [docs/MANUAL.md](docs/MANUAL.md), to keep beside the FM-1.
 - **Build it:** [BUILDING.md](BUILDING.md).
 
