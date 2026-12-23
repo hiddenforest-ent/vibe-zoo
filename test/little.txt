@@ -1,0 +1,52 @@
+# little hands mode, ROLL, and a song that starts with fewer parts
+wait 5000
+turn PRESET 8
+wait 1500
+shot l0.png
+tap PLAY
+wait 7000
+shot l1.png
+tapkey b1
+wait 300
+shot l2.png
+wait 1500
+shot l3.png
+tap OCT+
+wait 200
+shot l4.png
+wait 1500
+shot l5.png
+tapkey b1
+wait 1500
+tap ARP
+wait 200
+shot l6.png
+wait 1500
+press ARP
+wait 1300
+shot l7.png
+wait 1000
+shot l8.png
+release ARP
+expect little 1
+wait 1500
+shot l9.png
+key b3 down
+wait 200
+shot l10.png
+key b3 up
+wait 7000
+reboot
+wait 6000
+expect little 1
+shot l11.png
+tap PLAY
+wait 1000
+press ARP
+wait 1300
+shot l12.png
+wait 1000
+release ARP
+expect little 0
+wait 1300
+shot l13.png

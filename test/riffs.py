@@ -43,7 +43,7 @@ for play in(0,1):
         dep.append(k); good+=same
     ok(w+': all five change, sounds, key and animal stay',good==7,good); ok(w+': the whole song back in one turn, times',min(dep)>=3,dep)
 # one part, then the song, then back in order
-e=E('e_FM1',3); x=e.x; x.hp_turn(1,1,0); s=[e.lp()]
+e=E('e_FM1',3); x=e.x; x.hp_turn(1,1,0); s=[e.lp()]; off=[v&2 for v in e.d()[13:18]]      # (a song starts with some parts off)
 def held(l,n,f=0): x.hp_button(l,1); x.hp_turn(0,n,f); x.hp_button(l,0)
 held(1,1,1); s.append(e.lp()); x.hp_turn(0,1,0); s.append(e.lp()); held(3,1,0); s.append(e.lp())
 r=[]
@@ -51,7 +51,7 @@ for i in(2,1,0): x.hp_turn(0,-1,0); r.append(e.lp()==s[i])
 ok('one part and the song, back in order',all(r),r)
 x.hp_turn(0,-1,0); ok('nothing left: it says so',e.d()[31]==20 and e.lp()==s[0])
 x.hp_turn(0,1,1); a=e.lp(); held(2,-1); b=e.lp(); ok('one part back out of a whole change',a!=b!=s[0]); x.hp_turn(0,-1,0); ok('then the rest',e.lp()==s[0])
-ok('holding did not mute',all(v&2==0 for v in e.d()[13:18]))
+ok('holding did not mute',[v&2 for v in e.d()[13:18]]==off)
 # busier and simpler on the edit page, for the part it shows
 e=E('e_FM1',3); x=e.x; x.hp_turn(1,1,0); e.run(.1); e.tap(2); x.hp_button(9,1); e.run(.7); x.hp_button(9,0); e.run(.1); a=e.lp(); x.hp_turn(0,1,0); d=e.d(); ok('edit: busier',d[31]==17 and d[32]==d[2]==2 and e.lp()!=a,d[31:34])
 x.hp_turn(0,-1,0); x.hp_turn(2,1,0); ok('edit: SELECT turns the page',e.d()[80]==1,e.d()[80]); v=e.d()[20]; x.hp_turn(1,1,0); ok('edit: PRESETS turns the sound',e.d()[20]!=v,v,e.d()[20])

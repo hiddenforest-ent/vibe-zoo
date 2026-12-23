@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (C) 2026 Hidden Forest
 # The effect keys' settings: OCT- and OCT+ set the timing, a knob turned while the key is held sets the strength.
-# With the settings left alone every effect sounds as it did (compared with e_FM1v10.so, the engine before there were settings, if it is there)
+# With the settings left alone every effect sounds as it did (compared with e_FM1v12.so, the code of version 1.0, if it is there)
 from eng import *
 F=0
 def ok(c,*a):
@@ -25,24 +25,28 @@ class X(E):
     def bar(s):      # to the start of the next bar
         while s.d()[1]&15!=15: s.run(.003)
         while s.d()[1]&15==15: s.run(.003)
-old=os.path.exists(H+'/e_FM1v10.so')
-print('--- as before with the settings left alone')
+old=os.path.exists(H+'/e_FM1v12.so')
+print('--- as in version 1.0 with the settings left alone: a loop kept by it, both engines')
 for face in range(7):
     if not old: break
+    k=E('e_FM1v12'); [k.x.hp_turn(2,1,0) for i in range(face)]; k.x.hp_turn(1,1,0); k.run(9,False)
     for m in range(11):
-        a,b=X(face,124),X(face,124,'e_FM1v10')
-        for e in(a,b): e.fx(m); e.o=e.run(3); 
-        if m in(BUILD,): 
-            for e in(a,b): e.fx(DROP); e.o=np.concatenate([e.o,e.run(3)],1)
-        if m!=DROP and m!=BUILD:
-            for e in(a,b): e.fx(m); e.o=np.concatenate([e.o,e.run(1)],1)
-        d=abs(a.o-b.o).max(); w=lambda o:np.sqrt((o[:,:o.shape[1]//1102*1102].reshape(2,-1,1102)**2).mean(2)).ravel(); q=np.corrcoef(w(a.o),w(b.o))[0,1]; ok(d<1e-4 if m>ROLL else q>.97,face,NAME[m],round(float(d),6),round(float(q),4))      # (STUTTER and ROLL keep exact time now, where the slices were cut to whole samples: the same but for that)
+        if m==ROLL: continue        # another effect since 1.1: roll.py
+        o=[]
+        for lib in('e_FM1','e_FM1v12'):
+            e=E(lib)
+            for n,z in(('fl_m',3840*63),('fl_n',4*63)): t=C.c_ubyte*z; C.memmove(t.in_dll(e.x,n),t.in_dll(k.x,n),z)
+            assert e.x.hp_restore()==1; e.tap(10); q=[e.run(2.3)]; e.x.hp_move(m,1); e.x.hp_move(m,0); q.append(e.run(3))
+            if m==BUILD: e.x.hp_move(DROP,1); e.x.hp_move(DROP,0); q.append(e.run(3))
+            elif m!=DROP: e.x.hp_move(m,1); e.x.hp_move(m,0); q.append(e.run(1))
+            o.append(np.concatenate(q,1))
+        d=abs(o[0]-o[1]).max(); ok(d==0 and abs(o[0]).max()>.05,face,NAME[m],'biggest difference',float(d))
 print('--- timing')
 for bpm in(100,124,180):
     st=44100*15/bpm
-    for m,lo,hi in((STUT,-1,3),(ROLL,-1,2)):
+    for m,lo,hi in((STUT,-1,3),):
         for v in range(lo,hi+1):
-            e=X(0,bpm); e.fx(m); e.oct(v); assert e.t(2,m)==v,(bpm,m,v,e.t(2,m)); e.run(60/bpm*4.6); T=st*2*2.**-v*(.25 if m==ROLL else 1); o=e.run(T*4/44100+.1)[0]; n=int(round(T))
+            e=X(0,bpm); e.fx(m); e.oct(v); assert e.t(2,m)==v,(bpm,m,v,e.t(2,m)); e.run(60/bpm*4.6); T=st*2*2.**-v; o=e.run(T*4/44100+.1)[0]; n=int(round(T))
             k=len(o)-n; c=max(np.corrcoef(o[:k],o[n+j:n+j+k][:k])[0,1] if j<=0 else 0 for j in(-1,0)); ok(c>.93 and abs(e.t(7)-T)<2,NAME[m],bpm,v,'repeats every',round(T/st/4,4),'beat, alike',round(float(c),3))
     for v in(-1,0,1,2):
         e=X(0,bpm); e.fx(TAPE); e.oct(v); 
@@ -76,7 +80,7 @@ for face in range(7):
             for i in range(9 if m in(LOW,HIGH) else 7): z.append((a.run(.5),b.run(.5)))
             if m==BUILD: a.fx(DROP); a.run(.1)
             A=np.concatenate([q[0] for q in z],1); B=np.concatenate([q[1] for q in z],1); S=lambda x:np.log10(abs(np.fft.rfft(x[0][:len(x[0])//4096*4096].reshape(-1,4096)*np.hanning(4096)))+.05); r.append(float(abs(S(A)-S(B)).mean())); assert np.isfinite(A).all() and abs(A).max()<1.31
-        ok(r[0]>r[1]>r[2]*.99 and r[2]<r[0]*.96,face,NAME[m],'away from the plain music at 100, 50, 10 %:',*(round(v,3) for v in r))
+        ok(r[0]>r[1]>r[2]*.99 and r[2]<r[0]*.96,face,NAME[m],'away from the plain music at 100, 50, 10 % (ROLL 75, 25, 10):',*(round(v,3) for v in r))
 print('--- keys')
 e=X(0); x=e.x; on=lambda m:e.d()[42]>>m&1
 e.oct(1); ok(e.d()[31]!=38,'nothing on: OCT is not an effect\'s'); e.x.hp_button(1,1); e.x.hp_button(1,0); o0=e.d()[124]; e.oct(1); ok(e.d()[124]==o0+1,'it is the octave')
@@ -87,7 +91,7 @@ k=e.d()[23:27]; e.fx(LOW); e.run(.2); ok(e.d()[134]&255==LOW+1,'OCT is for the l
 e.fx(ECHO); e.run(.3); e.fx(ECHO); e.run(.3); ok(e.t(0,ECHO)==1 and e.t(1,ECHO)==80,'it stays set for the next time'); e.tap(6); e.tap(6); e.run(.1); ok(e.t(0,ECHO)==0 and e.t(1,ECHO)==100,'HOME twice puts it back')
 e.oct(1); e.run(2.1); e.fx(BUILD); e.run(1); x.hp_move(BUILD,1); e.oct(1); x.hp_move(BUILD,0); e.run(.1); ok(e.d()[38]>>16&1 and e.t(0,BUILD)==1,'BUILD UP stays on')
 b=e.d()[23:27]; x.hp_turn(4,9,0); x.hp_move(DROP,1); e.run(.2); x.hp_turn(4,-6,0); k=e.d()[23:27]; e.run(2.5); x.hp_move(DROP,0); ok(e.d()[23:27]==k and e.t(3,DROP)==70 and not e.d()[38]>>16&1,'DROP held with a knob turned: its strength, and the knobs stay',e.t(3,DROP))
-x.hp_button(10,1); x.hp_button(10,0); e.run(.2); x.hp_move(ROLL,1); x.hp_turn(3,-2,0); e.oct(1); x.hp_move(ROLL,0); ok(e.t(3,ROLL)==90 and e.t(2,ROLL)==1,'they can be set while it is stopped')
+x.hp_button(10,1); x.hp_button(10,0); e.run(.2); x.hp_move(ROLL,1); x.hp_turn(3,-2,0); e.oct(1); x.hp_move(ROLL,0); ok(e.t(3,ROLL)==65 and e.t(2,ROLL)==1,'they can be set while it is stopped')
 print('--- in clips')
 e=X(0,124); x=e.x; e.bar(); e.bar(); e.run(.1)
 e.fx(STUT); e.run(.5); e.oct(2); e.run(.4); e.strength(STUT,-6); e.run(.4); 

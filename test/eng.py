@@ -19,7 +19,7 @@ class E:
             s.ms+=128/44.1
             if s.fm1 and s.work: s.x.hp_work(int(s.ms))
         return np.concatenate(o,1) if o else np.zeros((2,0))
-    def d(s): return list(s.x.hp_disp()[:136])
+    def d(s): return list(s.x.hp_disp()[:137])
     def st(s): return C.string_at(s.x.hp_state(),s.x.hp_state_size())
     def tap(s,b): s.x.hp_button(b,1); s.run(.05); s.x.hp_button(b,0)
     def lp(s): b=s.st(); return b[4:-8]

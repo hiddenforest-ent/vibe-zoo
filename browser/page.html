@@ -61,6 +61,7 @@ button.down{transform:translateY(calc(var(--u)*2))}
 #board button{position:absolute;width:calc(var(--u)*var(--kw));border-radius:calc(var(--u)*20);
   left:calc(var(--u)*(2.7 + var(--j)*var(--p)));top:calc(var(--u)*(5 + var(--half)*107 + var(--row)*52))}
 #moves button{--row:0;letter-spacing:-.035em;height:calc(var(--u)*var(--uh));background:var(--dark);color:#ffe3f4;box-shadow:inset 0 calc(var(--u)*-3) 0 #33125a;line-height:1.02;border-radius:calc(var(--u)*13)!important}
+#board.little #moves button{color:#ffe3f42e}
 #moves button.on{background:#ffe52e;color:var(--ink);box-shadow:none}
 #keys button{--row:1;height:calc(var(--u)*var(--lh));background:var(--key);box-shadow:inset 0 calc(var(--u)*-4) 0 var(--edge)}
 #keys button::before{content:"";width:calc(var(--u)*3.5);height:42%;border-radius:9px;background:#21093b99}

@@ -17,7 +17,7 @@ class HouseParty extends AudioWorkletProcessor {
     } catch (e) { this.x = null; this.port.postMessage({ err: String(e && e.message || e) }); }
   }
   call([name, ...args]) { if (this.x) this.x[name](...args); }
-  disp() { return new Int32Array(this.x.memory.buffer, this.x.hp_disp(), 136); }
+  disp() { return new Int32Array(this.x.memory.buffer, this.x.hp_disp(), 137); }
   pack(i) { const x = this.x, n = x.hp_pack(i), p = x.hp_io(); return new Uint8Array(x.memory.buffer).slice(p, p + n); }
   process(_, out) {
     const x = this.x, [L, R] = out[0];

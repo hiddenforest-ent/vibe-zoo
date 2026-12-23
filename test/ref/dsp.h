@@ -70,13 +70,14 @@ static const float DPAN[ND] = {0, 0, 0, 0, .18f, .18f, -.25f, -.35f, .4f, -.3f, 
 static const float DLEV[ND] = {.9f, .6f, .86f, .62f, .56f, .54f, .32f, .36f, .36f, .42f, .4f, .4f, .2f, .5f, .5f, .6f};
 static const float DREV[ND] = {0, 0, .22f, .15f, .02f, .05f, .08f, .05f, .08f, .3f, .2f, .15f, .15f, .15f, .3f, .3f};
 static float kick_env;                          /* for the pump and the picture */
+static float hitg = 1.f;                         /* how loud what is struck now comes out: an effect that is not at full strength turns it down */
 static void drum_hit(int d, float v)
 {
     drum_t *x = &dr[d]; int i;
     if (d == D_HAT) dr[D_OPEN].v *= .15f;
-    x->on = 1; x->t = 0; x->v = v; x->e = x->e2 = 1.f; x->ph = 0; x->ph2 = 0;
+    x->on = 1; x->t = 0; x->v = v * hitg; x->e = x->e2 = 1.f; x->ph = 0; x->ph2 = 0;
     if (d != D_HAT && d != D_OPEN) { x->f.a = x->f.b = x->g.a = x->g.b = 0; for (i = 0; i < 6; i++) x->mp[i] = 0; }
-    if (d == D_KICK) kick_env = 1.f;
+    if (d == D_KICK) kick_env = hitg;
 }
 static const float METAL[6] = {245.f, 306.f, 384.f, 522.f, 659.f, 821.f};
 static float metal(drum_t *x, float r)
@@ -210,7 +211,7 @@ static void kit_set(int kit, const u8 *sw, i8 (*tw)[4], int steel)      /* kit: 
 #define NV 30
 typedef struct {
     u8 on, layer, rel, fx; i32 tag, gate; u32 age; const patch_t *p;
-    float f, tf, ph[7], ph2[2], env, fe, ie, vel, t, pan, seed; u8 atk; svf_t z, zr, v1, v2, v3; float trim, tone;
+    float f, tf, ph[7], ph2[2], env, fe, ie, vel, t, pan, seed; u8 atk; svf_t z, zr, v1, v2, v3; float trim, tone, rk;      /* rk: a release of its own, seconds; 0: the sound's */
     i32 hold, min;                               /* samples left at the top, and before the note may end */
 } voice_t;
 static voice_t vo[NV]; static u32 vage;
@@ -238,6 +239,7 @@ static float trim_of(const patch_t *p)
 {
     return p->trim > 0 ? p->trim : p >= &PATCH3[0][0] && p < &PATCH3[0][0] + 16 ? TRIM3[p - &PATCH3[0][0]] : p >= PATCH2 && p < PATCH2 + sizeof PATCH2 / sizeof *PATCH2 ? TRIM2[p - PATCH2] : p >= &PATCH[0][0][0] && p < &PATCH[0][0][0] + NC * 16 ? TRIM[0][0][p - &PATCH[0][0][0]] : 1.f;
 }
+static float note_r;
 static voice_t *note_on(int layer, const patch_t *p, float midi, float vel, int gate, int tag, int fx)
 {
     int i, b = 0, ob; u32 best = 0xFFFFFFFFu; voice_t *v;
@@ -249,7 +251,7 @@ static voice_t *note_on(int layer, const patch_t *p, float midi, float vel, int 
     v->on = 1; v->layer = (u8)layer; v->p = p; v->f = hz(midi); v->vel = vel; v->gate = gate; v->tag = tag; v->age = ++vage;
     v->fe = v->ie = 1.f; v->atk = 1; v->fx = (u8)fx; v->pan = 0;
     for (i = 0; i < 6; i++) { v->ph[i] = p->type == T_SAW ? (noise() + 1.f) * .499f : 0; } v->ph[6] = wrap(v->ph[2] + v->ph[4]); v->tf = v->f;
-    v->tone = note_tone; v->trim = trim_of(p);
+    v->tone = note_tone; v->trim = trim_of(p) * hitg; v->rk = note_r;
     if (p->full > .9f) v->min = (i32)((p->a + p->hold) * SR) + 32;
     return v;
 }
@@ -259,7 +261,7 @@ static void all_off(void) { int i; for (i = 0; i < NV; i++) { vo[i].rel = 1; vo[
 
 static void voice_render(voice_t *v, float *l, float *r, float *dl, float *rv, u32 n, float lev, float ech, float wet, float all)
 {
-    const patch_t *p = v->p; u32 i, j; float ka = ISR / p->a, kd = decay(p->d), kr = decay(p->r), kf = decay(p->type == T_303 && v->vel > .9f ? p->fdec * .65f : p->fdec), post = p->h[1], ki = decay(p->type == T_FM ? p->h[2] : .1f);
+    const patch_t *p = v->p; u32 i, j; float ka = ISR / p->a, kd = decay(p->d), kr = decay(v->rk > 0 ? v->rk : p->r), kf = decay(p->type == T_303 && v->vel > .9f ? p->fdec * .65f : p->fdec), post = p->h[1], ki = decay(p->type == T_FM ? p->h[2] : .1f);
     float g = p->level * lev * v->vel * v->trim * lay_amp[v->layer], w = p->width, dt = v->f * ISR, sdl = p->dly * ech, srv = p->rev * wet + (v->layer == 1 ? 0 : all);
     float dts = p->slow > 0 ? ISR / p->slow : ISR;
     static const float HN[6] = {1, 2, 3, 4, 6, 8};
@@ -316,7 +318,7 @@ static void voice_render(voice_t *v, float *l, float *r, float *dl, float *rv, u
                 case X_RIMECHO: v->ph[0] = wrap(v->ph[0] + 1300.f * ISR); a = (sn(v->ph[0]) + noise() * .4f) * ex2(-t * 90.f) * 1.2f; break;
                 default: v->ph[0] = wrap(v->ph[0] + (900.f + 700.f * sn(wrap(t * 17.f))) * ISR); a = sn(v->ph[0]) * ex2(-t * 13.f); break;
                 } b = a; } }
-            if (v->rel && v->min <= 0 && (p->full > 0 || (v->tag >= 0 && v->t > 4.f))) v->atk = 0;      /* let go on the way up: down from there. A key tapped on a slow factory sound as well in the end, or it never stops; loops made before keep their drone */
+            if (v->rel && v->min <= 0 && (p->full > 0 || v->rk > 0 || (v->tag >= 0 && v->t > 4.f))) v->atk = 0;      /* let go on the way up: down from there. A key tapped on a slow factory sound as well in the end, or it never stops; loops made before keep their drone */
             if (v->atk) { v->env += ka; if (v->env >= 1.f) { v->env = 1.f; v->atk = 0; v->hold = (i32)(p->hold * SR); } }
             else if (v->hold > 0) v->hold--;
             else if (!v->rel || v->min > 0) v->env = p->s + (v->env - p->s) * kd;

@@ -16,6 +16,8 @@ for teens, and for anyone of any age making music for the first time.
 - **It sounds good straight away.** Every note lands in key and in time, so experimenting is always rewarded.
 - **It teaches by doing.** Drums, bass, chords, lead: you build a track layer by layer and hear what each one brings.
 - **The screen tells you what you're holding.** Every knob and button is named as you use it, by the name printed on the FM-1.
+- **It's ready for small hands.** In [little hands mode](#little-hands-mode) every black key plays a note too, so a palm on the keys makes music,
+  not chaos.
 - **It grows with you.** When you're ready for step editing, sound design and song keys, they are already inside.
 
 And if you have made music for years, it is a very quick way to get a house or techno idea going on the sofa.
@@ -40,11 +42,20 @@ and sounds to take apart and rebuild. Stay by the gate or get lost out the back.
 | Leroy the lion | funk and disco |
 | Toco the toucan | Latin tech house |
 
+## Little hands mode
+
+Small hands go for the biggest handful of keys they can find, and on the FM-1 some of those are effects. So there is a
+mode for them. Hold **ARP** for 2 seconds and the black keys stop being effects and play notes instead, always in key,
+like the white ones. Grab a fistful and it still sounds like music. They follow the instrument you picked: notes on the
+bass, whole chords on the chords, drums on the drums. Hold **ARP** for 2 seconds again and the effects are back. It
+stays the way you left it when you switch the FM-1 off, and a yellow sign on the screen shows when it is on.
+
 ## What you can do with it
 
-- **Start from 56 songs**, and turn a knob for new riffs whenever you want them
+- **Start from 56 songs**. They open with just a few parts playing, and the rest wait for you to bring them in with a tap
+- **Turn a knob for new riffs** whenever you want them
 - **Build loops** of a 1/4 bar to 4 bars from drums, bass, chords, lead and ear candy
-- **Perform them** with build ups, drops, echo, stutter, tape stop and more on the black keys, and set how strong each one is
+- **Perform them** with build ups, drops, snare rolls, echo, stutter, tape stop and more on the black keys, and set how strong each one is
 - **Keep the good ones:** 48 clips saved on the FM-1, and the last 1 to 4 bars you played live
 - **Go deeper:** edit every step and every sound, and save sounds of your own ([advanced controls](#advanced-controls))
 - **Stay in key**, [whichever key you press](#every-key-is-the-right-key)
@@ -58,6 +69,7 @@ keys, so there is no wrong one to hit.
 - **On bass, lead and ear candy,** each key is the next note of the scale: a little over two octaves of notes that belong.
 - **On chords,** each key is a whole chord, built from the notes of the key.
 - **On drums,** each key is a different drum.
+- **The black keys can join in.** They usually play effects. [Little hands mode](#little-hands-mode) turns them into notes, in key like the rest.
 - **In time, too.** While the loop plays, your notes line up with the beat, so a slightly late finger still sounds tight.
 - **Change the key and everything follows,** the loop and the white keys alike. Press **GLO** and turn **KNOB1**.
 
@@ -85,6 +97,9 @@ computer, with the same animals, songs and sounds.
 **Is it free?** Yes, free and open source.
 
 **Can I go back to the original firmware?** Yes, if you make a backup before you install. [INSTALL.md](INSTALL.md) shows how.
+
+**Can a very young child play it?** Yes, with an adult nearby. Switch on [little hands mode](#little-hands-mode) and every black
+and white key plays a note that fits.
 
 **Can a child install it?** An adult should do that part. It takes a computer and a USB cable. After that, just hand it over.
 
@@ -135,14 +150,14 @@ the last one. While parts are still missing, each click adds the next.
 
 | Do this | What happens |
 | --- | --- |
-| Tap | Adds the part. After that, picks it for the white keys, and one more tap switches it off or on |
+| Tap | Brings the part in. Its button winks while a part is waiting. After that, picks it for the white keys, and one more tap switches it off or on |
 | Hold and tap a white key | Picks one of the animal's ready-made riffs. On the drums, the first white key switches the snare or clap off and on |
 | Hold and press **OCT-** or **OCT+** | A shorter or longer loop: 1/4, 1/2, 1, 2 or 4 bars |
 | Hold and tap **REC** | Adds what you just played to the loop |
 | Hold and tap **SAVE** | Saves only this part as a clip |
 | Hold and tap **GLO** | Gives this part a key of its own (not the drums) |
 
-With the drums picked, holding a white key turns that drum off or on in the loop.
+With the drums picked, holding a white key turns that drum off or on in the loop. Little hands mode switches this off.
 
 ### Buttons
 
@@ -156,7 +171,7 @@ With the drums picked, holding a white key turns that drum off or on in the loop
 | **HOME** | Back to the animal. Tap it twice there to put the four knobs and the effects back as they were |
 | **HOME** + **OCT-** / **OCT+** | Undo and redo |
 | **OCT-**, **OCT+** | The white keys an octave down or up. With an effect on: its timing |
-| **ARP** | Nothing yet. Building whole tracks is planned |
+| **ARP** | Hold it for 2 seconds for little hands mode: the black keys play notes in key instead of effects. Hold it again to switch back |
 
 ### Key and speed (GLO)
 
@@ -171,12 +186,13 @@ Four more scales are on the chords page: dorian, phrygian, mixolydian and harmon
 
 ### Effects
 
-The black keys, from left to right. A tap switches an effect on, another tap switches it off.
+The black keys, from left to right. A tap switches an effect on, another tap switches it off. In little hands mode these keys
+play notes instead.
 
 | Key | Effect | Timing, with **OCT-** and **OCT+** | Usual |
 | --- | --- | --- | --- |
 | **OP1** | Stutter | 1 beat to 1/16 beat | 1/2 beat |
-| **OP2** | Roll | ends on 1/4 to 1/32 beat | 1/8 beat |
+| **OP2** | Roll: a steady snare roll over the other parts | 1/4 to 1/32 notes | 1/8 notes |
 | **OP3** | Tape stop | 1 bar to 1/2 beat | 1/2 bar |
 | **OP4** | Build up: stays on until you drop | 8 bars to 1 bar | 4 bars |
 | **OP5** | Drop: lands on the next bar and clears the other effects | | |
@@ -187,7 +203,7 @@ The black keys, from left to right. A tap switches an effect on, another tap swi
 | **POLY** | No kick | | |
 | The last one, with no name | The animal's own move, such as Tusk's piano solo | | |
 
-- **Strength:** hold an effect's key and turn any of **KNOB1** to **KNOB4**, 10 to 100%.
+- **Strength:** hold an effect's key and turn any of **KNOB1** to **KNOB4**, 10 to 100%. The roll starts at 75%.
 - **Timing:** **OCT-** and **OCT+** set the effect whose key you hold, or else the last one you switched on. The longest
   stutter needs a speed of 100 BPM or more, and the longest echo 80.
 - **Hold the drop** a little longer and it also puts tone and reverb back.

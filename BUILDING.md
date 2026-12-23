@@ -15,7 +15,7 @@ export AC79_SDK=/path/to/fw-AC79_AIoT_SDK       # cpu/wl82/tools/: uboot.boot, c
 
 python3 $FM1B/tools/build.py app --host          # a simulator for this computer
 python3 $FM1B/tools/build.py app                 # app/build/vibezoo.fwsc
-python3 $FM1B/tools/build.py app --release 1.0   # a release, with its own version
+python3 $FM1B/tools/build.py app --release 1.1   # a release, with its own version
 ```
 
 fm1-base checks the SDK's files by their SHA-256. Never replace them with others.
@@ -26,8 +26,9 @@ fm1-base checks the SDK's files by their SHA-256. Never replace them with others
 pictures of the screen; the other `.txt` files work the same way.
 
 `test/mk.sh` builds the engine alone (gcc, numpy). Then, in `test/`: `python3 fm1.py`, `more.py`, `added.py`, `build.py`,
-`fit.py`, `foreign.py`, `riffs.py`, `fx.py`, `start.py`; `python3 same.py e_FM1 1 6` compares it with the browser's engine it was ported from
-(`test/ref/`). `test/asan.sh 1 2 3` lets random hands loose on the whole firmware, and `test/cut.c` cuts the
+`fit.py`, `foreign.py`, `riffs.py`, `fx.py`, `roll.py`, `start.py`; `python3 same.py e_FM1 1 6` compares it with the browser's engine it was ported from
+(`test/ref/`). `clips_same.py`, and a part of `fx.py`, compare with version 1.0:
+they need `test/e_FM1v12.so`, which is `e_FM1.so` built from the tag `v1.0`. `test/asan.sh 1 2 3` lets random hands loose on the whole firmware, and `test/cut.c` cuts the
 power in the middle of saves.
 
 ## What is where

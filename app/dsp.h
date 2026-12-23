@@ -216,7 +216,7 @@ static void kit_set(int kit, const u8 *sw, i8 (*tw)[4], int steel)      /* kit: 
 #endif
 typedef struct {
     u8 on, layer, rel, fx, atk; i32 tag, gate; u32 age; const patch_t *p;
-    float f, tf, env, fe, ie, vel, t; u32 ph[NSAW < 4 ? 4 : NSAW < 6 ? 6 : NSAW], ph2, seed; svf_t z, zr, v1, v2, v3; float trim, tone;
+    float f, tf, env, fe, ie, vel, t; u32 ph[NSAW < 4 ? 4 : NSAW < 6 ? 6 : NSAW], ph2, seed; svf_t z, zr, v1, v2, v3; float trim, tone, rk;      /* rk: a release of its own, seconds; 0: the sound's */
     i32 hold, min;                               /* samples left at the top, and before the note may end */
 } voice_t;
 static voice_t vo[NV]; static u32 vage;
@@ -232,6 +232,7 @@ static float trim_of(const patch_t *p)
 {
     return p->trim > 0 ? p->trim : p >= &PATCH3[0][0] && p < &PATCH3[0][0] + 16 ? TRIM3[p - &PATCH3[0][0]] : p >= PATCH2 && p < PATCH2 + sizeof PATCH2 / sizeof *PATCH2 ? TRIM2[p - PATCH2] : p >= &PATCH[0][0][0] && p < &PATCH[0][0][0] + NC * 16 ? (&TRIM[0][0][0])[p - &PATCH[0][0][0]] : 1.f;
 }
+static float note_r;
 static voice_t *note_on(int layer, const patch_t *p, float midi, float vel, int gate, int tag, int fx)
 {
     int i, b = 0; u32 best = 0xFFFFFFFFu; voice_t *v;
@@ -243,7 +244,7 @@ static voice_t *note_on(int layer, const patch_t *p, float midi, float vel, int 
     v->on = 1; v->layer = (u8)layer; v->p = p; v->f = v->tf = hz(midi); v->vel = vel; v->gate = gate; v->tag = tag; v->age = ++vage;
     v->fe = v->ie = 1.f; v->atk = 1; v->fx = (u8)fx; v->seed = vage * 2654435761u + 1u;
     for (i = 0; i < (int)(sizeof v->ph / sizeof *v->ph); i++) { v->ph[i] = p->type == T_SAW ? turns((noise() + 1.f) * .499f) : 0; }
-    v->tone = note_tone; v->trim = trim_of(p) * hitg;
+    v->tone = note_tone; v->trim = trim_of(p) * hitg; v->rk = note_r;
     if (p->full > .9f) v->min = (i32)((p->a + p->hold) * SR) + 32;
     return v;
 }
@@ -283,7 +284,7 @@ static void fx_render(voice_t *v, float *a, u32 m, u32 inc, float dts)     /* th
 static void voice_render(voice_t *v, float *l, float *r, float *dl, float *rv, u32 n, float lev, float ech, float wet, float all)
 {
     const patch_t *p = v->p; const int ty = p->type; u32 i, j; int k;
-    float ka = ISR / p->a, kd = decay(p->d), kr = decay(p->r), kf = decay(ty == T_303 && v->vel > .9f ? p->fdec * .65f : p->fdec), ki = decay(ty == T_FM ? p->h[2] : .1f), post = p->h[1];
+    float ka = ISR / p->a, kd = decay(p->d), kr = decay(v->rk > 0 ? v->rk : p->r), kf = decay(ty == T_303 && v->vel > .9f ? p->fdec * .65f : p->fdec), ki = decay(ty == T_FM ? p->h[2] : .1f), post = p->h[1];
     float g = p->level * lev * v->vel * v->trim * lay_amp[v->layer], w = p->width, dt = v->f * ISR, sdl = p->dly * ech * .5f, srv = (p->rev * wet + (v->layer == 1 ? 0 : all)) * .5f, drv = p->drive * .8f, kf16 = kf * kf, dts = p->slow > 0 ? ISR / p->slow : ISR, a[VB], b[VB], en[VB];
     int two = w > 0 && (ty == T_SAW || ty == T_FM || ty == T_WT), hot = v->vel > .9f;      /* the others make the same on both sides */
     static const u8 HN[6] = {1, 2, 3, 4, 6, 8};
@@ -331,7 +332,7 @@ static void voice_render(voice_t *v, float *l, float *r, float *dl, float *rv, u
         case T_PULSE: { u32 ph = v->ph[0], pw = turns(p->h[0]); float rd = 1.f / (dt * vb * 4294967296.f); EACH { ph += inc; a[j] = sawu(ph, inc, rd) - sawu(ph + pw, inc, rd); } v->ph[0] = ph; break; }
         default: fx_render(v, a, m, inc, dts);
         }
-        if (v->rel && v->min <= 0 && (p->full > 0 || (v->tag >= 0 && t > 4.f))) v->atk = 0;      /* let go on the way up: down from there. A key tapped on a slow factory sound as well in the end, or it never stops; loops made before keep their drone */
+        if (v->rel && v->min <= 0 && (p->full > 0 || v->rk > 0 || (v->tag >= 0 && t > 4.f))) v->atk = 0;      /* let go on the way up: down from there. A key tapped on a slow factory sound as well in the end, or it never stops; loops made before keep their drone */
         { float e = v->env;
             if (v->atk || v->hold > 0 || v->min > 0) {
                 EACH { if (v->atk) { e += ka; if (e >= 1.f) { e = 1.f; v->atk = 0; v->hold = (i32)(p->hold * SR); } } else if (v->hold > 0) v->hold--; else if (!v->rel || v->min > 0) e = p->s + (e - p->s) * kd;

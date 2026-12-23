@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* Copyright (C) 2026 Hidden Forest */
-/* Vibe Zoo: Edit. Hold STEPS to get in, HOME to get out. GROOVE turns its pages; the four knobs do what the page says.
+/* Vibe Zoo: Edit. Hold STEPS to get in, HOME to get out. SELECT turns its pages, PRESETS the sound, ALGORITHM makes
+ * the part busier or simpler; the four knobs do what the page says.
  * Also undo, a layer's own key, and your own patches. Part of hp.c. */
 enum { EP_STEPS, EP_SOUND, EP_SHAPE, EP_CHORDS, EP_KIT, EP_ENV };
 static u8 epage;
@@ -109,6 +110,9 @@ static void env_turn(int l, int what, int n)
     touch(600 + l * 8 + what); if (!e[4]) { e[4] = 1; s[4] = (i8)(s[4] * 7 / 9); }      /* the attack reaches further now; what START was set to stays where it was */
     *v = (i8)cl(*v + n * 2, what == E_HOLD ? 0 : -64, 63); CUR.hand |= (u8)(1 << l); pt(l); if (!playing && now_ms_f - t > 220) { t = now_ms_f; taste(l); }
 }
+/* another instrument can be picked without the page knowing (its loop length, sound or player changed while its button was held): drums
+ * have the kit where the others have a sound, and neither has the other's pages */
+static void edit_fit(void) { if (page != P_EDIT || epage == EP_STEPS) return; if (!S.sel && epage != EP_KIT) epage = EP_KIT; else if (S.sel && epage == EP_KIT) epage = EP_SOUND; }
 static void edit_knob(int k, int n)
 {
     int l = S.sel, s = esel, q = n, j; if (clip_play >= 0) unclip();

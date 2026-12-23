@@ -106,7 +106,7 @@ static void input(void)
  * so the buttons are never kept waiting for a whole picture */
 #define SH 40
 static uint16_t strip[2][240 * SH] PLAT_POOL; static uint16_t *cvs; static int32_t sy0, sy1;       /* the strip being drawn, and its rows */
-static int32_t d[136]; static uint32_t pic_t, frames, fps, fps_t; static uint8_t part, sbuf;
+static int32_t d[137]; static uint32_t pic_t, frames, fps, fps_t; static uint8_t part, sbuf;
 static char note_a[24], note_b[24]; static uint32_t note_until;                                    /* the platform's messages */
 #define HEX_(c) RGB((c) >> 16 & 255, (c) >> 8 & 255, (c) & 255)
 #define C_INK 0x14101cu
@@ -127,8 +127,8 @@ static const char *const MOVE[11] = {"STUTTER", "ROLL", "TAPE STOP", "BUILD UP",
 /* how an effect's timing is said, from what the engine calls it */
 static const char *timing(int32_t m, int32_t v)
 {
-    static const char *const BEATS[7] = {"8 BARS", "4 BARS", "2 BARS", "1 BAR", "1/2 BAR", "1 BEAT", "1/2 BEAT"}, *const PART[6] = {"1 BEAT", "1/2 BEAT", "1/4 BEAT", "1/8 BEAT", "1/16 BEAT", "1/32 BEAT"}, *const ECHO_[4] = {"1 BEAT", "3/4 BEAT", "1/2 BEAT", "1/4 BEAT"};
-    return m == 7 ? ECHO_[clamp(v + 1, 0, 3)] : m < 2 ? PART[clamp(v + 1 + 2 * m, 0, 5)] : BEATS[clamp(v + (m == 2 ? 4 : m == 3 ? 1 : 2), 0, 6)];
+    static const char *const BEATS[7] = {"8 BARS", "4 BARS", "2 BARS", "1 BAR", "1/2 BAR", "1 BEAT", "1/2 BEAT"}, *const PART[5] = {"1 BEAT", "1/2 BEAT", "1/4 BEAT", "1/8 BEAT", "1/16 BEAT"}, *const NOTES[4] = {"1/4 NOTES", "1/8 NOTES", "1/16 NOTES", "1/32 NOTES"}, *const ECHO_[4] = {"1 BEAT", "3/4 BEAT", "1/2 BEAT", "1/4 BEAT"};
+    return m == 7 ? ECHO_[clamp(v + 1, 0, 3)] : m == 1 ? NOTES[clamp(v + 1, 0, 3)] : m < 1 ? PART[clamp(v + 1, 0, 4)] : BEATS[clamp(v + (m == 2 ? 4 : m == 3 ? 1 : 2), 0, 6)];
 }
 static const char *move_name(int32_t m);
 static const char *groove_name(int32_t f, int32_t g) { return g ? CAST[f].groove[g - 1] : "BLANK"; }
@@ -277,7 +277,7 @@ static void message(uint32_t now)                          /* words only answer 
     case 4: big(b == 4 ? "\x04 BAR" : b == 8 ? "\x03 BAR" : b == 16 ? "1 BAR" : b == 32 ? "2 BARS" : "4 BARS", 154, c); break;
     case 5: big(sound_name(a, b), 154, c); break;
     case 6: big("ADDED", 154, c); break;
-    case 7: big(a == 8 ? "TRACKS: LATER" : "HOLD TO EDIT", 154, 0xffffff); break;
+    case 7: if (a == 8) { box(68, 126, 166, 56, 12, 0x0e0b14); mid(&F_SM, 151, 131, "HOLD ARP FOR", 0xffffff); mid(&F_MID, 151, 150, "LITTLE HANDS", C_YEL); } else big("HOLD TO EDIT", 154, 0xffffff); break;
     case 8: { static const char *const K[4] = {"ENERGY", "TONE", "BOUNCE", "REVERB"}; box(68, 142, 166, 54, 12, 0x0e0b14); mid(&F_MID, 151, 142, K[a & 3], C_YEL); } box(74, 174, 154, 18, 9, 0x3a3348); if (a == 1) { rect(149, 178, 4, 12, 0x8d86a0); if (b < 64) box(78 + 146 * b / 127, 178, clamp((64 - b) * 146 / 127, 3, 77), 12, 5, C_YEL); else box(151, 178, clamp((b - 64) * 146 / 127, 3, 77), 12, 5, C_YEL); } else box(78, 178, 146 * b / 127 + 2, 12, 6, C_YEL); break;
     case 9: big(groove_name(d[59], a), 154, C_YEL); break;
     case 10: big("FRESH!", 154, c); break;
@@ -307,6 +307,8 @@ static void message(uint32_t now)                          /* words only answer 
     case 37: { static const char *const U[5] = {"PRESS PLAY/STOP", "NOTHING TO KEEP YET", "NO OCTAVES ON DRUMS", "KNOBS RESET", "PLAY SOMETHING FIRST"}; big(U[a % 5], 154, 0xffffff); break; }
     case 38: { const char *v = b & 48 && d[34] < 500 ? b & 16 ? a < 2 ? "FASTEST" : "SHORTEST" : a < 2 ? "SLOWEST" : "LONGEST" : timing(a, (b & 15) - 8); int w = text_wide(&F_BIG, v) <= 156; box(68, 126, 166, 70, 12, 0x0e0b14); mid(&F_SM, 151, 129, move_name(a), 0xffffff); mid(w ? &F_BIG : &F_MID, 151, w ? 150 : 156, v, C_YEL); break; }
     case 39: box(68, 126, 166, 70, 12, 0x0e0b14); mid(&F_SM, 151, 127, move_name(a), 0xffffff); cat(num(cat(s, "STRENGTH "), b), "%"); mid(&F_SM, 151, 147, s, C_YEL); box(74, 174, 154, 18, 9, 0x3a3348); box(78, 178, 146 * b / 100, 12, 6, C_YEL); break;
+    case 40: box(68, 126, 166, 70, 12, 0x0e0b14); mid(&F_MID, 151, 128, "LITTLE HANDS", C_YEL);      /* 2: ARP is held for it, and how far that is */
+        if (a == 2) { mid(&F_SM, 151, 153, d[136] ? "KEEP HOLDING: OFF" : "KEEP HOLDING: ON", 0xffffff); box(74, 175, 154, 15, 7, 0x3a3348); box(77, 178, 9 + 139 * clamp(b, 0, 100) / 100, 9, 4, C_YEL); } else mid(&F_BIG, 151, 154, a ? "ON" : "OFF", 0xffffff); break;
     case 33: big("NOT SAVED", 154, 0xffffff); break;
     default: break;
     }
@@ -362,7 +364,8 @@ static void page_main(uint32_t now)
         box(x + 7, 217, 30, 13, 3, on ? 0xffffffu : 0xa49bb5u); mid(&F_XS, x + 22, 217, P_BTN[i], C_INK);             /* the name printed on its button, so it can be found */
         if (h & 1) for (k = 0; k < n; k++) rect(x + 22 - n * (sz + 2) / 2 + k * (sz + 2) + 1, 232, sz, 4, !on ? 0x6d6480u : d[0] && at / cell == k ? 0xffffffu : C_INK);
     }
-    if (!d[31] || d[34] >= 1100) {                          /* an effect is on: what sets its timing; and while its key is held, what sets its strength */
+    if (d[136]) { box(2, 157, 64, 16, 5, C_YEL); mid(&F_XS, 34, 158, "LITTLE HANDS", C_INK); }      /* the black keys play notes */
+    else if (!d[31] || d[34] >= 1100) {                     /* an effect is on: what sets its timing; and while its key is held, what sets its strength */
         int32_t h = d[135] >> 16 & 1; if (h) { cat(num(cat(t, "STRENGTH "), d[135] >> 8 & 255), "%"); box(12, 176, 216, 21, 9, 0x0e0b14); cap(42, 178, "KNOB1"); mid(&F_SM, 146, 176, t, C_YEL); if (!d[134]) { box(62, 152, 116, 21, 9, 0x0e0b14); mid(&F_SM, 120, 152, move_name((d[135] & 255) - 1), 0xffffff); } cap(151, 128, P_BLACK[(d[135] & 255) - 1]); }
         if (d[134]) { int32_t m = (d[134] & 255) - 1, y = h ? 152 : 176; cat(cat(cat(t, move_name(m)), " "), timing(m, (d[134] >> 8 & 255) - 8)); box(4, y, 232, 21, 9, 0x0e0b14); cap(28, y + 2, "OCT-"); mid(text_wide(&F_SM, t) > 134 ? &F_XS : &F_SM, 120, y + (text_wide(&F_SM, t) > 134 ? 3 : 0), t, C_YEL); cap(212, y + 2, "OCT+"); } }
     message(now);
@@ -444,7 +447,7 @@ static void page_edit(uint32_t now)
 static void draw_two(void)                                 /* the next two strips; a new picture starts every 40 ms at most */
 {
     uint32_t now = plat_ms(), i; static uint32_t t0;
-    if (part == 0) { const int *e; float dt = (float)(int32_t)(now - pic_t) * .001f; if (now - pic_t < 40u) return; e = hp_disp(); for (i = 0; i < 136u; i++) d[i] = e[i]; if (dt > .1f) dt = .1f; pic_t = t0 = now; picture_set(now, dt);
+    if (part == 0) { const int *e; float dt = (float)(int32_t)(now - pic_t) * .001f; if (now - pic_t < 40u) return; e = hp_disp(); for (i = 0; i < 137u; i++) d[i] = e[i]; if (dt > .1f) dt = .1f; pic_t = t0 = now; picture_set(now, dt);
         if (d[3] == 4 && d[80] == EP_ENV) env_set(12, 72, 216, 100); else if (d[31] == 32) env_set(76, 60, 152, 66); }
     for (i = 0; i < 2u; i++) {
         cvs = strip[sbuf]; sy0 = part * SH; sy1 = sy0 + SH; picture_strip();
@@ -482,7 +485,7 @@ static void lights(void)
 {
     static const uint8_t WK[16] = PLAT_WHITE_KEYS, BK[11] = PLAT_BLACK_KEYS; const int *e = hp_disp(); uint32_t now = plat_ms(), lit = (uint32_t)e[4], glow = (uint32_t)e[5], keys = 0, dim = 0, i, on = now % 900u < 450u;
     for (i = 0; i < 16u; i++) { if (e[6] >> i & 1) keys |= 1u << WK[i]; else if (e[7] >> i & 1) dim |= 1u << WK[i]; }
-    for (i = 0; i < 11u; i++) { if (e[42] >> i & 1) keys |= 1u << BK[i]; else if (e[0] && e[3] == 0) dim |= 1u << BK[i]; }
+    for (i = 0; i < 11u; i++) { if (e[42] >> i & 1) keys |= 1u << BK[i]; else if (e[0] && e[3] == 0 && !e[136]) dim |= 1u << BK[i]; }
     if (glow) lit = on ? lit | glow : lit & ~glow;
     if (lit >> B_PLAY & 1u && e[0]) lit |= LED_PLAY_GREEN;
     plat_lights(lit, keys, ((1u << NB) - 1u) & ~lit, dim, 1);
@@ -514,7 +517,7 @@ void app_say(const char *a, const char *b)
 #ifdef PLAT_HOST
 int app_expect(const char *what, int *got)
 {
-    static const struct { const char *n; int i; } T[] = {{"playing", 0}, {"step", 1}, {"sel", 2}, {"page", 3}, {"lit", 4}, {"glow", 5}, {"tempo", 27}, {"key", 28}, {"maj", 29}, {"groove", 30}, {"msg", 31}, {"energy", 23}, {"clips", 51}, {"perf", 52}, {"offer", 35}, {"full", 47}, {"clip", 39}, {"any", 46}, {"face", 59}, {"shelf", 61}, {"nclips", 62}, {"edit", 80}, {"scale", 110}, {"reverb", 122}, {"octave", 124}};
+    static const struct { const char *n; int i; } T[] = {{"playing", 0}, {"step", 1}, {"sel", 2}, {"page", 3}, {"lit", 4}, {"glow", 5}, {"tempo", 27}, {"key", 28}, {"maj", 29}, {"groove", 30}, {"msg", 31}, {"energy", 23}, {"clips", 51}, {"perf", 52}, {"offer", 35}, {"full", 47}, {"clip", 39}, {"any", 46}, {"face", 59}, {"shelf", 61}, {"nclips", 62}, {"edit", 80}, {"scale", 110}, {"reverb", 122}, {"octave", 124}, {"little", 136}};
     const int *e = hp_disp(); uint32_t i; if (!strcmp(what, "layers")) { *got = 0; for (i = 0; i < 5u; i++) if ((e[13 + i] & 3) == 1) *got |= 1 << i; return 1; }
     if (!strcmp(what, "unsaved")) { *got = hp_unsaved(); return 1; } if (!strcmp(what, "fps")) { *got = (int)fps; return 1; }
     for (i = 0; i < sizeof T / sizeof *T; i++) if (!strcmp(what, T[i].n)) { *got = T[i].i == 39 ? (int8_t)(e[39] & 255) : e[T[i].i]; return 1; }

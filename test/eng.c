@@ -6,9 +6,14 @@
 #include <stdlib.h>
 #endif
 #define key_t keyt_
+#include "../app/dsp.h"
+static int snares;                                  /* how many snares were hit, for roll.py */
+#define drum_hit(d, v) (snares += (d) == D_SNARE, drum_hit(d, v))
 #include "../app/hp.c"
 #ifdef HP_FM1
+_Static_assert(sizeof(loop_t) == 7570 && sizeof S == 7584, "saved clips and loops count on these sizes");
 float t_fx(int q, int m) { return q == 0 ? cur_t[m] : q == 1 ? cur_s[m] : q == 2 ? set_t[m] : q == 3 ? set_s[m] : q == 4 ? swl : q == 5 ? swh : q == 6 ? tape_v : q == 7 ? st_sl : q == 8 ? dl_time * 2.f / step_samples() : mine[m]; }      /* for fx.py: what an effect is set to */
+int t_hits(void) { return snares; } int t_kept(void) { return roll_kept; }
 u8 fl_m[OB_N][OBJ_B]; int fl_n[OB_N], fl_fail, fl_writes, par_on;
 /* irq_on: the sound breaks in at every point where it may, and presses things while it is there */
 int irq_on, in_irq, irq_n; static u32 ir = 7; static u32 irr(u32 n) { ir = ir * 1664525u + 1013904223u; return (ir >> 12) % n; }

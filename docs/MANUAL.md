@@ -39,14 +39,14 @@ the last one. While parts are still missing, each click adds the next.
 
 | Do this | What happens |
 | --- | --- |
-| Tap | Adds the part. After that, picks it for the white keys, and one more tap switches it off or on |
+| Tap | Brings the part in. Its button winks while a part is waiting. After that, picks it for the white keys, and one more tap switches it off or on |
 | Hold and tap a white key | Picks one of the animal's ready-made riffs. On the drums, the first white key switches the snare or clap off and on |
 | Hold and press **OCT-** or **OCT+** | A shorter or longer loop: 1/4, 1/2, 1, 2 or 4 bars |
 | Hold and tap **REC** | Adds what you just played to the loop |
 | Hold and tap **SAVE** | Saves only this part as a clip |
 | Hold and tap **GLO** | Gives this part a key of its own (not the drums) |
 
-With the drums picked, holding a white key turns that drum off or on in the loop.
+With the drums picked, holding a white key turns that drum off or on in the loop. Little hands mode switches this off.
 
 ## Buttons
 
@@ -60,7 +60,7 @@ With the drums picked, holding a white key turns that drum off or on in the loop
 | **HOME** | Back to the animal. Tap it twice there to put the four knobs and the effects back as they were |
 | **HOME** + **OCT-** / **OCT+** | Undo and redo |
 | **OCT-**, **OCT+** | The white keys an octave down or up. With an effect on: its timing |
-| **ARP** | Nothing yet. Building whole tracks is planned |
+| **ARP** | Hold it for 2 seconds for little hands mode: the black keys play notes in key instead of effects. Hold it again to switch back |
 
 ## Key and speed (GLO)
 
@@ -75,12 +75,13 @@ Four more scales are on the chords page: dorian, phrygian, mixolydian and harmon
 
 ## Effects
 
-The black keys, from left to right. A tap switches an effect on, another tap switches it off.
+The black keys, from left to right. A tap switches an effect on, another tap switches it off. In little hands mode these keys
+play notes instead.
 
 | Key | Effect | Timing, with **OCT-** and **OCT+** | Usual |
 | --- | --- | --- | --- |
 | **OP1** | Stutter | 1 beat to 1/16 beat | 1/2 beat |
-| **OP2** | Roll | ends on 1/4 to 1/32 beat | 1/8 beat |
+| **OP2** | Roll: a steady snare roll over the other parts | 1/4 to 1/32 notes | 1/8 notes |
 | **OP3** | Tape stop | 1 bar to 1/2 beat | 1/2 bar |
 | **OP4** | Build up: stays on until you drop | 8 bars to 1 bar | 4 bars |
 | **OP5** | Drop: lands on the next bar and clears the other effects | | |
@@ -91,7 +92,7 @@ The black keys, from left to right. A tap switches an effect on, another tap swi
 | **POLY** | No kick | | |
 | The last one, with no name | The animal's own move, such as Tusk's piano solo | | |
 
-- **Strength:** hold an effect's key and turn any of **KNOB1** to **KNOB4**, 10 to 100%.
+- **Strength:** hold an effect's key and turn any of **KNOB1** to **KNOB4**, 10 to 100%. The roll starts at 75%.
 - **Timing:** **OCT-** and **OCT+** set the effect whose key you hold, or else the last one you switched on. The longest
   stutter needs a speed of 100 BPM or more, and the longest echo 80.
 - **Hold the drop** a little longer and it also puts tone and reverb back.
