@@ -5,6 +5,16 @@ in a minute, even if you have never made music. Everything underneath can be edi
 
 ![The seven animals and the key wheel](docs/img/screens.png)
 
+## Made for Mira
+
+Every zoo needs a first visitor. Ours is my daughter, Mira, and I made Vibe Zoo for her.
+
+So the front gate is wide open: pick an animal, press PLAY/STOP, and something is dancing. There are no menus to get
+through first and no wrong notes to hit. Wander further in and the paths keep going, with riffs to reshape, steps to move
+and sounds to take apart and rebuild. Stay by the gate or get lost out the back. Both are good days at the zoo.
+
+## Meet the animals
+
 | Animal | Plays |
 | --- | --- |
 | Tusk | house |
@@ -45,8 +55,10 @@ The code is free software under the [Mozilla Public License 2.0](LICENSE). The H
 Vibe Zoo is built on [fm1-base](https://github.com/charlesvestal/fm1-base) by Charles Vestal and
 [felucca-bsp](https://github.com/hugelton/felucca-bsp) by Leo Kuroshita (Hügelton Instruments), with work by many others,
 who are named in [fm1-base's credits](https://github.com/charlesvestal/fm1-base/blob/main/CREDITS.md). Thanks also to
-Julius Vitkauskas for M-Flasher and the open compiler, and Joakim Eriksson for the FM-1 emulator. PurpleMonkey by
-Quixotic7 gave us the idea that an FM-1 could be this friendly; none of its code is used.
+Julius Vitkauskas for M-Flasher and the open compiler, and Joakim Eriksson for the FM-1 emulator.
+
+The animals were inspired by [PurpleMonkey](https://github.com/Quixotic7/PurpleMonkeyFM1) by Quixotic7, an FM-1 firmware
+for small children with animal friends on the screen. None of its art or code is used.
 
 Vibe Zoo was written with a lot of help from Claude, an AI by Anthropic.
 
