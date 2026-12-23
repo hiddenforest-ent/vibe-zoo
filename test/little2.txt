@@ -2,9 +2,6 @@
 wait 1000
 tap PLAY
 wait 1000
-press ARP
-wait 2300
-release ARP
 wait 1300
 press ENV
 wait 600

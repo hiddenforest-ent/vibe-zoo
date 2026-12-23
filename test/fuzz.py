@@ -4,6 +4,7 @@
 import random, sys
 r=random.Random(int(sys.argv[1])); B='FX SEL ENV LFO EDIT GLO HOME SAVE ARP SEQ PLAY REC OCT- OCT+'.split(); E='SELECT ALGO PRESET K1 K2 K3 K4'.split(); held=set(); keys=set()
 print('tap PLAY')
+if int(sys.argv[1])%2: print('press ARP\nwait 2300\nrelease ARP')      # every other one with the effects on the black keys
 for i in range(int(sys.argv[2])):
     c=r.randrange(11)
     if c<3: b=r.choice(B); print('release' if b in held else 'press',b); held^={b}

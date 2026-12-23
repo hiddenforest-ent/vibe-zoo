@@ -1,4 +1,8 @@
 # every message carries the printed name of what was used
+press ARP
+wait 2200
+release ARP
+wait 1300
 shot n0.png
 tapkey b1
 wait 100

@@ -1,4 +1,8 @@
 # what the screen says: moves, knobs, drums and a held instrument
+press ARP
+wait 2200
+release ARP
+wait 1300
 shot asleep.png
 tapkey b3
 wait 200

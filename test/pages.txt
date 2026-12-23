@@ -1,3 +1,7 @@
+press ARP
+wait 2200
+release ARP
+wait 1300
 tap PLAY
 wait 2300
 tap SEL

@@ -277,7 +277,7 @@ static void message(uint32_t now)                          /* words only answer 
     case 4: big(b == 4 ? "\x04 BAR" : b == 8 ? "\x03 BAR" : b == 16 ? "1 BAR" : b == 32 ? "2 BARS" : "4 BARS", 154, c); break;
     case 5: big(sound_name(a, b), 154, c); break;
     case 6: big("ADDED", 154, c); break;
-    case 7: if (a == 8) { box(68, 126, 166, 56, 12, 0x0e0b14); mid(&F_SM, 151, 131, "HOLD ARP FOR", 0xffffff); mid(&F_MID, 151, 150, "LITTLE HANDS", C_YEL); } else big("HOLD TO EDIT", 154, 0xffffff); break;
+    case 7: if (a == 8) { box(68, 126, 166, 56, 12, 0x0e0b14); mid(&F_SM, 151, 131, "HOLD ARP FOR", 0xffffff); mid(&F_MID, 151, 150, d[136] ? "EFFECTS" : "LITTLE HANDS", C_YEL); } else big("HOLD TO EDIT", 154, 0xffffff); break;
     case 8: { static const char *const K[4] = {"ENERGY", "TONE", "BOUNCE", "REVERB"}; box(68, 142, 166, 54, 12, 0x0e0b14); mid(&F_MID, 151, 142, K[a & 3], C_YEL); } box(74, 174, 154, 18, 9, 0x3a3348); if (a == 1) { rect(149, 178, 4, 12, 0x8d86a0); if (b < 64) box(78 + 146 * b / 127, 178, clamp((64 - b) * 146 / 127, 3, 77), 12, 5, C_YEL); else box(151, 178, clamp((b - 64) * 146 / 127, 3, 77), 12, 5, C_YEL); } else box(78, 178, 146 * b / 127 + 2, 12, 6, C_YEL); break;
     case 9: big(groove_name(d[59], a), 154, C_YEL); break;
     case 10: big("FRESH!", 154, c); break;
@@ -308,7 +308,7 @@ static void message(uint32_t now)                          /* words only answer 
     case 38: { const char *v = b & 48 && d[34] < 500 ? b & 16 ? a < 2 ? "FASTEST" : "SHORTEST" : a < 2 ? "SLOWEST" : "LONGEST" : timing(a, (b & 15) - 8); int w = text_wide(&F_BIG, v) <= 156; box(68, 126, 166, 70, 12, 0x0e0b14); mid(&F_SM, 151, 129, move_name(a), 0xffffff); mid(w ? &F_BIG : &F_MID, 151, w ? 150 : 156, v, C_YEL); break; }
     case 39: box(68, 126, 166, 70, 12, 0x0e0b14); mid(&F_SM, 151, 127, move_name(a), 0xffffff); cat(num(cat(s, "STRENGTH "), b), "%"); mid(&F_SM, 151, 147, s, C_YEL); box(74, 174, 154, 18, 9, 0x3a3348); box(78, 178, 146 * b / 100, 12, 6, C_YEL); break;
     case 40: box(68, 126, 166, 70, 12, 0x0e0b14); mid(&F_MID, 151, 128, "LITTLE HANDS", C_YEL);      /* 2: ARP is held for it, and how far that is */
-        if (a == 2) { mid(&F_SM, 151, 153, d[136] ? "KEEP HOLDING: OFF" : "KEEP HOLDING: ON", 0xffffff); box(74, 175, 154, 15, 7, 0x3a3348); box(77, 178, 9 + 139 * clamp(b, 0, 100) / 100, 9, 4, C_YEL); } else mid(&F_BIG, 151, 154, a ? "ON" : "OFF", 0xffffff); break;
+        if (a == 2) { mid(&F_SM, 151, 153, d[136] ? "KEEP HOLDING: EFFECTS" : "KEEP HOLDING: ON", 0xffffff); box(74, 175, 154, 15, 7, 0x3a3348); box(77, 178, 9 + 139 * clamp(b, 0, 100) / 100, 9, 4, C_YEL); } else if (a) mid(&F_BIG, 151, 154, "ON", 0xffffff); else { mid(&F_MID, 151, 150, "OFF", 0xffffff); mid(&F_SM, 151, 174, "EFFECTS ARE BACK", 0xffffff); } break;
     case 33: big("NOT SAVED", 154, 0xffffff); break;
     default: break;
     }
@@ -364,8 +364,7 @@ static void page_main(uint32_t now)
         box(x + 7, 217, 30, 13, 3, on ? 0xffffffu : 0xa49bb5u); mid(&F_XS, x + 22, 217, P_BTN[i], C_INK);             /* the name printed on its button, so it can be found */
         if (h & 1) for (k = 0; k < n; k++) rect(x + 22 - n * (sz + 2) / 2 + k * (sz + 2) + 1, 232, sz, 4, !on ? 0x6d6480u : d[0] && at / cell == k ? 0xffffffu : C_INK);
     }
-    if (d[136]) { box(2, 157, 64, 16, 5, C_YEL); mid(&F_XS, 34, 158, "LITTLE HANDS", C_INK); }      /* the black keys play notes */
-    else if (!d[31] || d[34] >= 1100) {                     /* an effect is on: what sets its timing; and while its key is held, what sets its strength */
+    if (!d[136] && (!d[31] || d[34] >= 1100)) {             /* an effect is on: what sets its timing; and while its key is held, what sets its strength */
         int32_t h = d[135] >> 16 & 1; if (h) { cat(num(cat(t, "STRENGTH "), d[135] >> 8 & 255), "%"); box(12, 176, 216, 21, 9, 0x0e0b14); cap(42, 178, "KNOB1"); mid(&F_SM, 146, 176, t, C_YEL); if (!d[134]) { box(62, 152, 116, 21, 9, 0x0e0b14); mid(&F_SM, 120, 152, move_name((d[135] & 255) - 1), 0xffffff); } cap(151, 128, P_BLACK[(d[135] & 255) - 1]); }
         if (d[134]) { int32_t m = (d[134] & 255) - 1, y = h ? 152 : 176; cat(cat(cat(t, move_name(m)), " "), timing(m, (d[134] >> 8 & 255) - 8)); box(4, y, 232, 21, 9, 0x0e0b14); cap(28, y + 2, "OCT-"); mid(text_wide(&F_SM, t) > 134 ? &F_XS : &F_SM, 120, y + (text_wide(&F_SM, t) > 134 ? 3 : 0), t, C_YEL); cap(212, y + 2, "OCT+"); } }
     message(now);

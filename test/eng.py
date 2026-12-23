@@ -4,12 +4,17 @@ import ctypes as C, numpy as np, random, sys, os, shutil, tempfile
 H=os.path.dirname(os.path.abspath(__file__))
 class E:
     n=0
-    def __init__(s,lib,seed=9,sr=44100.):
+    def __init__(s,lib,seed=9,sr=44100.,little=False):      # little: leave little hands mode as it is, on from the first start; most tests want the effects
         E.n+=1; p=tempfile.mktemp(suffix='.so'); shutil.copy(f'{H}/{lib}.so',p); s.x=C.CDLL(p); os.unlink(p); x=s.x; s.fm1='FM1' in lib
         x.hp_init.argtypes=[C.c_float,C.c_uint32]; x.hp_volume.argtypes=[C.c_float]
         for f in('hp_left','hp_right'): getattr(x,f).restype=C.POINTER(C.c_float)
         x.hp_disp.restype=C.POINTER(C.c_int32); x.hp_state.restype=C.c_void_p
         x.hp_init(sr,seed); x.hp_volume(.8); s.L=np.ctypeslib.as_array(x.hp_left(),(128,)); s.R=np.ctypeslib.as_array(x.hp_right(),(128,)); s.ms=0.; s.work=True
+        if lib.endswith('FM1') and not little:
+            f=x.hp_restore
+            def off(): r=f(); b=C.c_ubyte.from_address(x.hp_state()+4+7570+5); b.value=b.value or 2; return r
+            x.hp_restore=off
+        if hasattr(x,'hp_little') and not little: C.c_ubyte.from_address(x.hp_state()+4+7570+5).value=2
         if s.fm1: x.hp_restore()
     def run(s,t,keep=True):
         o=[]

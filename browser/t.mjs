@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Hidden Forest
 import fs from 'fs';
-export async function make(seed=7,sr=44100){const {instance}=await WebAssembly.instantiate(fs.readFileSync('hp.wasm'));const x=instance.exports;x.hp_init(sr,seed);x.hp_all?.(1);
+export async function make(seed=7,sr=44100){const {instance}=await WebAssembly.instantiate(fs.readFileSync('hp.wasm'));const x=instance.exports;x.hp_init(sr,seed);x.hp_little?.(0);x.hp_all?.(1);
  const o={x,sr,L:[],run(sec){let n=Math.round(sec*sr);const out=[];while(n>0){const k=Math.min(n,128);x.hp_render(k);const l=new Float32Array(x.memory.buffer,x.hp_left(),k),r=new Float32Array(x.memory.buffer,x.hp_right(),k);for(let i=0;i<k;i++)out.push(l[i],r[i]);n-=k}o.L.push(out);return out},
  d(){return new Int32Array(x.memory.buffer,x.hp_disp(),136).slice()},tap(b){x.hp_button(b,1);o.run(.05);x.hp_button(b,0)}};return o}
 export const rms=a=>Math.sqrt(a.reduce((s,v)=>s+v*v,0)/a.length), peak=a=>a.reduce((s,v)=>Math.max(s,Math.abs(v)),0);

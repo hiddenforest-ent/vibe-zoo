@@ -8,6 +8,7 @@ Names in capitals are printed on the FM-1.
 2. Press what blinks: **SEL** for bass, **ENV** for chords, **LFO** for a lead, **EDIT** for ear candy. **FX** is the drums.
 3. Turn **SELECT** for another animal, **PRESETS** for another song, **ALGORITHM** for new riffs.
 4. Hold **SAVE** to keep the loop.
+5. For build ups, drops and other effects on the black keys, hold **ARP** for 2 seconds. Until then they play notes.
 
 Before you switch off, wait about 10 seconds after your last change, so the FM-1 can finish saving.
 
@@ -20,15 +21,16 @@ White keys play the part you used last, always in key and in time.
 | Knob | On its own | While you hold an instrument's button |
 | --- | --- | --- |
 | **MASTER** | Volume | |
-| **SELECT** | Animal | Which animal plays this part, for mash-ups |
-| **PRESETS** | Song | This part's sound, or the drum kit |
+| **SELECT** | Animal. Your notes stay, the sounds, drums and speed become the new animal's | Which animal plays this part, for mash-ups |
+| **PRESETS** | Song: eight for each animal, and a blank one to build from nothing | This part's sound, or the drum kit: the animal's own first, then the other animals', then yours |
 | **ALGORITHM** | New riffs for the whole song | A new riff for this part only |
 | **KNOB1** | Energy: how full the drums are | This part's level |
 | **KNOB2** | Tone: darker to the left, thinner to the right | Attack: how quickly the sound starts |
 | **KNOB3** | Bounce: how much the rhythm swings | Length: short and tight, or long |
 | **KNOB4** | Reverb | Release: how long the sound rings on |
 
-While you hold the drums, KNOB2 to KNOB4 stay tone, bounce and reverb.
+While you hold the drums, KNOB2 to KNOB4 stay tone, bounce and reverb. Holding an instrument works on the edit pages too. A new
+song, animal or riff comes in on the next bar, so the beat never trips.
 
 **ALGORITHM** listens to how you turn it. One click is a small change, a quick spin is a fresh idea, and turning back undoes
 the last one. While parts are still missing, each click adds the next.
@@ -40,62 +42,76 @@ the last one. While parts are still missing, each click adds the next.
 | Do this | What happens |
 | --- | --- |
 | Tap | Brings the part in. Its button winks while a part is waiting. After that, picks it for the white keys, and one more tap switches it off or on |
-| Hold and tap a white key | Picks one of the animal's ready-made riffs. On the drums, the first white key switches the snare or clap off and on |
+| Hold it a moment | Shows what the knobs do for this part, without switching it off |
+| Hold and tap a white key | Picks one of the animal's ready-made riffs, up to 16 of them. On the drums, the first white key switches the snare or clap off and on |
 | Hold and press **OCT-** or **OCT+** | A shorter or longer loop: 1/4, 1/2, 1, 2 or 4 bars |
-| Hold and tap **REC** | Adds what you just played to the loop |
+| Hold and tap **REC** | Adds what you just played on it, up to the last 4 bars, to the loop |
 | Hold and tap **SAVE** | Saves only this part as a clip |
 | Hold and tap **GLO** | Gives this part a key of its own (not the drums) |
 
-With the drums picked, holding a white key turns that drum off or on in the loop. Little hands mode switches this off.
+With the drums picked, holding a white key for half a second turns that drum off or on in the loop, when little hands mode is off.
 
 ## Buttons
 
 | Button | What it does |
 | --- | --- |
-| **PLAY/STOP** | Play and stop. Hold it and turn **KNOB1** for the speed, 60 to 180 BPM. Hold it and tap **HOME** for the song's own speed |
+| **PLAY/STOP** | Play and stop. Hold it and turn **KNOB1** for the speed, 60 to 180 BPM. Hold it and tap **HOME** for the song's own speed. Until then, the speed you set stays when you change songs |
 | **GLO** | Key and speed, see below |
 | **SAVE** | Opens your clips. Hold it to save the loop that is playing |
-| **REC** | Keeps the last 1 to 4 bars you played live. White keys 1 to 4 pick how many, and **REC** again saves them |
-| **SEQ** | Hold it to open the edit pages |
+| **REC** | Keeps the last 1 to 4 bars you played live. White keys 1 to 4 pick how many. **REC** again saves them, and so does waiting 5 seconds. **HOME** calls it off |
+| **SEQ** | Hold it to open the [edit pages](#edit-pages-hold-seq) |
 | **HOME** | Back to the animal. Tap it twice there to put the four knobs and the effects back as they were |
 | **HOME** + **OCT-** / **OCT+** | Undo and redo |
-| **OCT-**, **OCT+** | The white keys an octave down or up. With an effect on: its timing |
-| **ARP** | Hold it for 2 seconds for little hands mode: the black keys play notes in key instead of effects. Hold it again to switch back |
+| **OCT-**, **OCT+** | The white keys an octave down or up, for the part you picked (not the drums). With an effect on: its timing |
+| **ARP** | Hold it for 2 seconds to switch the black keys from notes to effects. Hold it again for little hands mode, which is how Vibe Zoo starts: the black keys play notes in key. Pressing another button while you hold it calls it off |
 
 ## Key and speed (GLO)
+
+Tap **GLO** to open this page, and **GLO** or **HOME** to leave it.
 
 | Control | What it sets |
 | --- | --- |
 | **KNOB1** | The key, one step round the key wheel at a time |
 | **KNOB2** | Minor or major |
-| **KNOB3** | The speed. For an instrument's own key: whether it has one or follows the song |
+| **KNOB3** | The speed |
 | Hold **GLO** and press **OCT-** or **OCT+** | The size of the reverb, 10 to 100% |
+
+A key you set stays when you change songs.
+
+**A key for one part:** hold its button and tap **GLO**. **KNOB3** switches between its own key and the song's, **KNOB1** picks the
+key and **KNOB2** minor or major. Tap another instrument's button to set that one.
 
 Four more scales are on the chords page: dorian, phrygian, mixolydian and harmonic minor.
 
 ## Effects
 
-The black keys, from left to right. A tap switches an effect on, another tap switches it off. In little hands mode these keys
-play notes instead.
+**Hold ARP for 2 seconds first.** Vibe Zoo starts in little hands mode, where the black keys play notes. After that they are
+effects, from left to right. A tap switches an effect on, another tap switches it off. They work while the
+music plays, and stop when it stops.
 
-| Key | Effect | Timing, with **OCT-** and **OCT+** | Usual |
+| Key | Effect | Timing, from **OCT-** to **OCT+** | Usual |
 | --- | --- | --- | --- |
-| **OP1** | Stutter | 1 beat to 1/16 beat | 1/2 beat |
+| **OP1** | Stutter | 1/16 beat to 1 beat | 1/2 beat |
 | **OP2** | Roll: a steady snare roll over the other parts | 1/4 to 1/32 notes | 1/8 notes |
-| **OP3** | Tape stop | 1 bar to 1/2 beat | 1/2 bar |
-| **OP4** | Build up: stays on until you drop | 8 bars to 1 bar | 4 bars |
-| **OP5** | Drop: lands on the next bar and clears the other effects | | |
-| **OP6** | Low sweep | 8 bars to 1 bar | 2 bars |
-| **PIT** | High sweep | 8 bars to 1 bar | 2 bars |
-| **GLO** (the black key) | Echo | 1 beat to 1/4 beat | 3/4 beat |
-| **MONO** | Fill | | |
+| **OP3** | Tape stop | 1/2 beat to 1 bar | 1/2 bar |
+| **OP4** | Build up: stays on until you drop | 1 bar to 8 bars | 4 bars |
+| **OP5** | Drop: lands on the next bar with a crash, clears the effects you switched on and brings every part back in, the ones that were off too | | |
+| **OP6** | Low sweep | 1 bar to 8 bars | 2 bars |
+| **PIT** | High sweep | 1 bar to 8 bars | 2 bars |
+| **GLO** (the black key) | Echo | 1/4 beat to 1 beat | 3/4 beat |
+| **MONO** | Fill: a busy drum fill | | |
 | **POLY** | No kick | | |
-| The last one, with no name | The animal's own move, such as Tusk's piano solo | | |
+| The last one, with no name | The animal's own move | | |
 
+- **Own moves:** Tusk has a piano solo, Stretch half speed, Humphrey a camel ride, Sssven a hiss, Squelch a frog hop, Leroy a slap
+  solo and Toco a conga solo.
+- **Together:** effects can run at the same time. Only stutter, tape stop and Stretch's half speed swap with each other, and so
+  do the two sweeps.
 - **Strength:** hold an effect's key and turn any of **KNOB1** to **KNOB4**, 10 to 100%. The roll starts at 75%.
-- **Timing:** **OCT-** and **OCT+** set the effect whose key you hold, or else the last one you switched on. The longest
-  stutter needs a speed of 100 BPM or more, and the longest echo 80.
+- **Timing:** **OCT+** makes an effect longer and **OCT-** shorter. The roll is the exception: **OCT+** makes it faster. They set
+  the effect whose key you hold, or else the last one you switched on. The longest stutter needs a speed of 100 BPM or more, and the longest echo 80.
 - **Hold the drop** a little longer and it also puts tone and reverb back.
+- **Hold the key of an effect that is on** to look at its settings. Only a short tap switches it off.
 - The settings stay until you switch off or tap **HOME** twice.
 
 ## Clips (SAVE)
@@ -104,16 +120,17 @@ There is room for 48 clips, up to 16 for each animal.
 
 | Control | What it does |
 | --- | --- |
-| A white key | Plays that clip, from the next bar |
+| A white key | Plays that clip, from the next bar. If nothing is playing, it starts the music |
 | **SELECT** | Whose clips you see |
 | **SAVE** or **HOME** | Back to the animal |
 
-A star marks a clip you played live. When there is no room left, the screen asks which clip to swap.
+A star marks a clip you played live. When there is no room left, the screen asks which clip to swap: tap its white key, or **HOME** to leave them all as they are.
 
 ## Edit pages (hold SEQ)
 
 **SELECT** turns the page, **PRESETS** picks the sound or kit, and **ALGORITHM** makes the part busier or simpler. The instrument buttons
-choose the part, **SEQ** goes back to the steps, and **HOME** leaves.
+choose the part, **SEQ** goes back to the steps, and **HOME** leaves. Hold an instrument's button and the knobs do what they do
+outside the edit pages. On the sound, shape and envelope pages the white keys still play.
 
 ![The edit pages of Vibe Zoo on the FM-1: steps, sound, shape, envelope, chords and drum kit](img/edit.png)
 
@@ -128,13 +145,15 @@ choose the part, **SEQ** goes back to the steps, and **HOME** leaves.
 | **Chords** | Chord for bar 1 | Bar 2 | Bar 3 | Bar 4 |
 
 - **Steps:** the white keys are the 16 steps of a bar. Tap an empty one to add a note. Tap a filled one to pick
-  it, and once more to take it out. **SEQ** goes to the next bar. "How often" is always, or 90, 75, 50, 25 or 10% of the time, so a loop can keep surprising you. Hold a
-  step and turn **KNOB1** to make just that note brighter or darker (not on drums).
-- **Kit:** a white key picks the drum. Hold it and turn **KNOB1** for its brightness.
+  it, and once more to take it out. **SEQ** goes to the next bar. A note can last 1 to 16 steps. "How often" is always, or 90, 75, 50, 25 or 10% of the time, so a loop can keep surprising you. Hold a
+  step and turn **KNOB1** to make just that note brighter or darker (not on drums). On ear candy made of effects, **KNOB1** picks the effect: zap, blip, chirp, riser and
+  more.
+- **Kit:** a white key picks the drum and plays it. Hold it and turn **KNOB1** for its brightness.
 - **Envelope:** hold the instrument's button and **KNOB3** becomes sustain.
 - **Chords:** white keys 1 to 6 pick the scale (minor, major, dorian, phrygian, mixolydian, harmonic minor). Keys 9 to 15
-  bring in new chords in the style of each animal.
-- **Your own sounds:** on the sound, shape and envelope pages, tap **SAVE** to keep the sound as yours. There is room for 64,
+  bring in new chords in the style of each animal, different ones at every tap. A chord for bar 2, 3 or 4 makes a shorter chord
+  loop long enough to hear it.
+- **Your own sounds:** on the sound, shape and envelope pages, change something, then tap **SAVE** to keep the sound as yours. There is room for 64,
   and they come after the animals' own when you turn **PRESETS**. Hold **SAVE** to remove one.
 
 ## Recording

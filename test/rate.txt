@@ -1,4 +1,8 @@
 # the effect keys' settings on the screen: OCT- and OCT+ for the timing, a knob while the key is held for the strength
+press ARP
+wait 2200
+release ARP
+wait 1300
 turn PRESET 1
 tap PLAY
 wait 4000
