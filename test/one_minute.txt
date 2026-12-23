@@ -1,0 +1,43 @@
+# the one-minute test: somebody who only presses what blinks
+wait 700
+shot boot.png
+expect playing 0
+tap PLAY
+wait 2500
+expect layers 1
+shot drums.png
+expect glow 2
+tap SEL
+wait 2300
+tap ENV
+wait 2300
+tap LFO
+wait 2300
+tap EDIT
+wait 2600
+expect layers 31
+shot five.png
+expect glow 128
+press SAVE
+wait 800
+release SAVE
+wait 300
+expect clips 1
+shot saved.png
+wait 6000
+expect unsaved 0
+wav loop.wav
+wait 4000
+wavstop
+expect peak_db_min -14
+expect peak_db_max 0
+expect fps >15
+reboot
+wait 600
+expect playing 0
+expect layers 31
+expect clips 1
+tap PLAY
+wait 1500
+expect playing 1
+shot back.png

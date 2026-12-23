@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "vibezoo",
+  "name": "Vibe Zoo",
+  "author": "Hidden Forest",
+  "license": "MPL-2.0",
+  "tagline": "loops from seven animals",
+  "description": "House, techno, disco and more, for people who have never made music.",
+  "tags": ["groovebox", "sequencer"],
+  "install": "https://github.com/hiddenforest-ent/vibe-zoo/blob/main/INSTALL.md",
+  "site": "https://hiddenforest-ent.github.io/vibe-zoo/",
+  "source": "https://github.com/hiddenforest-ent/vibe-zoo",
+  "screenshot": "docs/img/screen.png",
+  "hardware": {
+    "models": ["FM-1"],
+    "flash": ["856014", "B36014"],
+    "features": ["usb-audio-in", "second-core", "screen-reader"]
+  },
+  "credits": "Built on fm1-base by Charles Vestal and felucca-bsp, from Felucca by Leo Kuroshita (Hügelton Instruments)."
+}

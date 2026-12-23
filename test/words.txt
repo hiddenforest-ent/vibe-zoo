@@ -1,0 +1,96 @@
+# what the screen says: moves, knobs, drums and a held instrument
+shot asleep.png
+tapkey b3
+wait 200
+shot press_play.png
+tap PLAY
+wait 2300
+tap SEL
+wait 2300
+tap ENV
+wait 2300
+tap LFO
+wait 2300
+tap EDIT
+wait 2600
+shot playing.png
+tapkey b7
+wait 200
+expect msg 34
+shot echo_on.png
+wait 1500
+tapkey b7
+wait 200
+shot echo_off.png
+tapkey b10
+wait 200
+shot sig.png
+wait 600
+tapkey b10
+tapkey b3
+wait 200
+shot build.png
+wait 1500
+tapkey b4
+wait 200
+shot drop.png
+wait 2500
+turn K1 -4
+wait 60
+expect msg 8
+shot energy.png
+turn K2 6
+wait 60
+shot tone.png
+turn K3 6
+wait 60
+shot bounce.png
+turn K4 6
+wait 60
+shot reverb.png
+wait 1300
+press SEL
+wait 500
+shot hold_bass.png
+turn K2 6
+wait 60
+shot hold_attack.png
+turn K1 -4
+wait 60
+shot hold_level.png
+wait 700
+release SEL
+wait 200
+expect layers 31
+# held only to look: it stays on
+press SEL
+wait 900
+release SEL
+wait 200
+expect layers 31
+press FX
+wait 500
+shot hold_drums.png
+tapkey w0
+wait 100
+shot snare_off.png
+tapkey w0
+wait 100
+shot snare_on.png
+release FX
+wait 1300
+tap FX
+wait 1300
+key w4 down
+wait 200
+shot hat.png
+wait 500
+shot hat_off.png
+key w4 up
+wait 100
+tap FX
+wait 200
+expect layers 30
+shot drums_off.png
+tap FX
+wait 100

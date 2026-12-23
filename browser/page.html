@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vibe Zoo</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<style>
+/* Barlow Condensed ExtraBold, Open Font License (barlow-OFL.txt), just the letters the page uses */
+@font-face{font-family:"Barlow Condensed";font-weight:700 900;src:url(data:font/woff2;base64,@FONT@) format("woff2")}
+:root{color-scheme:light;--ink:#210b38;--body:#f48ccb;--lo:#c95fa3;--hi:#ffb9e0;--pad:#9558c9;--key:#b687e6;--edge:#7a42ad;--dark:#4c1f7d;--cream:#fff3e2;--c:#ff6b5e;
+  --u:min(100vw / 390,100dvh / 664)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none}
+body{background:#6a1fd0;color:var(--ink);font:800 14px/1 "Barlow Condensed","Avenir Next Condensed","Roboto Condensed","Arial Narrow",Arial,sans-serif;
+  display:grid;place-items:center;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#sky{position:fixed;inset:0;width:100%;height:100%}
+h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+/* every part has its place in units of --u: --x --y --w --h. Upright first, then laid out like the FM-1 */
+main{position:relative;width:calc(var(--u)*390);height:calc(var(--u)*664);background:var(--body);
+  border-radius:calc(var(--u)*26);box-shadow:inset 0 calc(var(--u)*3) 0 var(--hi),inset 0 calc(var(--u)*-5) 0 var(--lo)}
+main>*{position:absolute;left:calc(var(--u)*var(--x));top:calc(var(--u)*var(--y));width:calc(var(--u)*var(--w));height:calc(var(--u)*var(--h))}
+#kl{--x:5;--y:6;--w:144;--h:184;display:grid;grid-template:1fr 1fr/1fr 1fr}
+#oct{--x:9;--y:192;--w:136;--h:47}
+#scr{--x:152;--y:8;--w:231;--h:231;border-radius:calc(var(--u)*18);border:calc(var(--u)*6) solid #17131d;background:#17131d;image-rendering:pixelated}
+#live{--x:5;--y:243;--w:380;--h:84;display:grid;grid-template-columns:repeat(4,1fr)}
+#btns{--x:6;--y:330;--w:378;--h:102;display:grid;grid-template:1fr 1fr/repeat(6,minmax(0,1fr));gap:calc(var(--u)*5);padding:calc(var(--u)*6)}
+#oct{display:grid;grid-template-columns:1fr 1fr;gap:calc(var(--u)*5);padding:calc(var(--u)*4)}
+#btns,#oct,#board{background:var(--pad);border-radius:calc(var(--u)*15);box-shadow:inset 0 calc(var(--u)*2) 0 #7540a6,inset 0 0 0 calc(var(--u)*1) #7a45ab}
+#board{--x:6;--y:438;--w:378;--h:219;--p:43.6;--kw:40;--uh:48;--lh:51}
+#keys,#moves{display:contents}
+/* knobs: what the FM-1 has printed above, what it does here below */
+.knob{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(var(--u)*3);cursor:grab;touch-action:none;outline:0;font-size:max(13px,calc(var(--u)*14.5))}
+.knob::before{content:attr(data-p);font-size:max(9.5px,calc(var(--u)*10));letter-spacing:.05em;color:#fff;text-shadow:0 0 calc(var(--u)*2) #a03a7c,0 0 calc(var(--u)*2) #a03a7c}
+.knob i{display:block;position:relative;width:calc(var(--u)*46);height:calc(var(--u)*46);border-radius:50%;background:#1b1720;
+  box-shadow:0 calc(var(--u)*3) calc(var(--u)*3) #7c2f6699,inset 0 0 0 calc(var(--u)*4) var(--r,#38313f)}
+.knob i::after{content:"";transform-origin:50% calc(var(--u)*20);transform:rotate(var(--a,0deg));position:absolute;left:calc(50% - var(--u)*2.5);top:calc(var(--u)*3);width:calc(var(--u)*5);height:calc(var(--u)*17);border-radius:9px;background:var(--cream)}
+#energy{--r:#ff6b5e}#new{--r:var(--c)}
+.knob span{white-space:nowrap}
+.knob.mine span{background:var(--ink);color:var(--h1);border-radius:9px;padding:2px 6px;margin:-2px 0}
+button{all:unset;box-sizing:border-box;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(var(--u)*2);text-align:center;cursor:pointer;touch-action:none;line-height:1;
+  font-size:max(13px,calc(var(--u)*15));border-radius:calc(var(--u)*9)}
+button[data-p]::after{content:attr(data-p);font-size:max(10.5px,calc(var(--u)*11.5));letter-spacing:.04em;background:var(--ink);color:#fff3e2;border-radius:calc(var(--u)*4);padding:calc(var(--u)*1.5) calc(var(--u)*5)}
+#btns button,#oct button{background:var(--key);box-shadow:0 calc(var(--u)*3) 0 var(--edge);margin-bottom:calc(var(--u)*3)}
+#btns button.on:nth-child(-n+5){background:linear-gradient(to top,var(--c) var(--l,63%),color-mix(in srgb,var(--c) 45%,#fff3e2) var(--l,63%))!important}
+#oct button{background:color-mix(in srgb,var(--c) 45%,var(--key))}
+#btns button.on{background:var(--c);box-shadow:0 calc(var(--u)*3) 0 color-mix(in srgb,var(--c) 65%,#14101c)}
+#btns button.sel::before{content:"";position:absolute;inset:calc(var(--u)*-2);border:calc(var(--u)*4) solid var(--ink);border-radius:calc(var(--u)*11)}
+#btns button.off{color:#4c2a66;background:#9d78bd}
+button.down{transform:translateY(calc(var(--u)*2))}
+.glow{animation:glow .95s ease-in-out infinite alternate}
+@keyframes glow{from{outline:0 solid #fff27a00}to{outline:calc(var(--u)*3) solid #fff27a;background:#fff27a;filter:drop-shadow(0 0 calc(var(--u)*7) #fff27a)}}
+/* the keyboard: sixteen below, eleven tucked between them in threes and twos. Upright it is cut in half, one half under the other */
+#board button{position:absolute;width:calc(var(--u)*var(--kw));border-radius:calc(var(--u)*20);
+  left:calc(var(--u)*(2.7 + var(--j)*var(--p)));top:calc(var(--u)*(5 + var(--half)*107 + var(--row)*52))}
+#moves button{--row:0;letter-spacing:-.035em;height:calc(var(--u)*var(--uh));background:var(--dark);color:#ffe3f4;box-shadow:inset 0 calc(var(--u)*-3) 0 #33125a;line-height:1.02;border-radius:calc(var(--u)*13)!important}
+#moves button.on{background:#ffe52e;color:var(--ink);box-shadow:none}
+#keys button{--row:1;height:calc(var(--u)*var(--lh));background:var(--key);box-shadow:inset 0 calc(var(--u)*-4) 0 var(--edge)}
+#keys button::before{content:"";width:calc(var(--u)*3.5);height:42%;border-radius:9px;background:#21093b99}
+#keys button.gl{background:color-mix(in srgb,var(--c) 82%,#fff);box-shadow:inset 0 calc(var(--u)*-4) 0 color-mix(in srgb,var(--c) 45%,#3a1290)}
+#keys button.on{background:#fff27a;box-shadow:inset 0 calc(var(--u)*-3) 0 #ffb02e}
+#keys.riffs button{line-height:1.02}#keys.riffs button.gl::before,#keys.riffs button.on::before{display:none}
+#keys button.no{background:#5c3485;box-shadow:none}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.knob:focus-visible i{outline:3px solid var(--ink);outline-offset:3px}
+/* held sideways, or on a computer: the FM-1's own layout, measured from a photo of one */
+@media (min-aspect-ratio:11/10){
+  :root{--u:min(100vw / 872,100dvh / 508)}
+  main{width:calc(var(--u)*860);height:calc(var(--u)*497);border-radius:calc(var(--u)*36)}
+  #kl{--x:24;--y:20;--w:190;--h:178}
+  #oct{--x:42;--y:203;--w:154;--h:48}
+  #scr{--x:229;--y:24;--w:210;--h:210;border-width:calc(var(--u)*7);border-radius:calc(var(--u)*24)}
+  #live{--x:444;--y:20;--w:400;--h:92}
+  #btns{--x:458;--y:126;--w:374;--h:126}
+  #board{--x:28;--y:266;--w:804;--h:208;--p:49.6;--kw:46;--uh:88;--lh:94;border-radius:calc(var(--u)*28)}
+  #board button{border-radius:calc(var(--u)*23);left:calc(var(--u)*(7 + var(--i)*var(--p)));top:calc(var(--u)*(8 + var(--row)*96))}
+  #moves button{border-radius:calc(var(--u)*17)!important}
+  #keys button::before{width:calc(var(--u)*4)}
+}
+@media (prefers-reduced-motion:reduce){.glow{animation:none;outline:calc(var(--u)*3) solid #fff27a;background:#fff27a!important}}
+</style>
+</head>
+<body>
+<svg id="sky" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg>
+<h1>Vibe Zoo</h1>
+<main>
+  <div id="kl"></div>
+  <div id="oct"></div>
+  <canvas id="scr" width="240" height="240" role="img" aria-label="Tusk the elephant at the piano"></canvas>
+  <div id="live"></div>
+  <div id="btns"></div>
+  <div id="board"><div id="moves"></div><div id="keys"></div></div>
+</main>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

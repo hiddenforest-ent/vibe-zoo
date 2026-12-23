@@ -1,0 +1,60 @@
+# every message carries the printed name of what was used
+shot n0.png
+tapkey b1
+wait 100
+shot n1.png
+tap PLAY
+wait 2300
+tap SEL
+wait 2300
+press SEL
+turn K1 -3
+wait 60
+shot n2.png
+turn SELECT 1
+wait 100
+shot n3.png
+turn PRESET 1
+wait 100
+shot n4.png
+release SEL
+wait 1300
+tapkey b7
+wait 100
+shot n5.png
+wait 1200
+tapkey b10
+wait 100
+shot n6.png
+wait 1200
+turn ALGO 1
+wait 250
+shot n7.png
+turn SELECT 1
+wait 100
+shot n8.png
+turn PRESET 1
+wait 100
+shot n9.png
+wait 1300
+tap OCT+
+wait 100
+shot n10.png
+wait 1200
+tap ARP
+wait 100
+shot n11.png
+press PLAY
+turn K1 5
+wait 100
+shot n12.png
+release PLAY
+wait 1200
+press GLO
+tap OCT+
+wait 60
+shot n13.png
+release GLO
+tap SEQ
+wait 100
+shot n14.png

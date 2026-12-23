@@ -1,0 +1,78 @@
+tap PLAY
+wait 2300
+tap SEL
+wait 2300
+turn PRESET 1
+wait 400
+shot groove.png
+wait 2500
+turn K2 -6
+shot knob.png
+press ENV
+turn K1 -4
+shot level.png
+release ENV
+wait 100
+tap GLO
+wait 200
+shot setup.png
+turn K1 2
+turn K2 1
+wait 200
+shot setup2.png
+tap GLO
+wait 200
+turn K1 -4
+key w3 down
+wait 300
+key w3 up
+wait 5000
+tap REC
+wait 200
+expect page 3
+shot keep.png
+tap REC
+wait 400
+expect clips 1
+press SAVE
+wait 700
+release SAVE
+wait 200
+expect clips 3
+tap SAVE
+wait 100
+expect page 2
+wait 300
+shot shelf.png
+tapkey w0
+wait 2300
+expect clip 0
+wait 300
+shot shelf2.png
+tap HOME
+turn ALGO 5 5
+wait 200
+shot fresh.png
+turn ALGO -1
+wait 1000
+key b3 down
+wait 2000
+key b3 up
+wait 1500
+shot build.png
+tapkey b4
+wait 2200
+shot drop.png
+press PLAY
+turn K1 5
+wait 100
+release PLAY
+expect playing 1
+shot speed.png
+tap ARP
+wait 200
+shot later.png
+tap PLAY
+wait 1500
+shot stopped.png
+leds

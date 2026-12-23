@@ -1,0 +1,24 @@
+# Vibe Zoo's build settings (fm1-base's tools/build.py)
+name = "vibezoo"
+id_prefix = "FM-1_27"          # package identity, every firmware its own. Check it is still free before a public release
+usb_manufacturer = "Vibe Zoo"
+usb_product = "Vibe Zoo FM-1"
+toolchain = "open"             # the open pi32v2 LLVM (github.com/jvitkauskas/pi32v2-llvm)
+o2 = ["engine.c"]              # the engine, apart
+ram_layout = "packed"          # one memory budget
+cpu2 = true                    # the second core plays about half of the voices
+cpu2_fallback = true           # and if it fails, one core does it all, with fewer tails
+ble = false
+usb_audio_in = true            # record the FM-1 over USB
+usb_audio_out = false
+words = "words.tsv"
+repo = "https://github.com/hiddenforest-ent/vibe-zoo"
+install = "https://github.com/hiddenforest-ent/vibe-zoo/blob/main/INSTALL.md"
+site = "https://hiddenforest-ent.github.io/vibe-zoo/"
+screenshot = "docs/img/screen.png"
+credits = "Built on fm1-base by Charles Vestal and felucca-bsp, from Felucca by Leo Kuroshita (Hügelton Instruments)."
+licence = "MPL-2.0"
+author = "Hidden Forest"
+tagline = "loops from seven animals"
+description = "House, techno, disco and more, for people who have never made music."
+tags = ["groovebox", "sequencer"]

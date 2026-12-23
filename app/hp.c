@@ -1,0 +1,1164 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* Copyright (C) 2026 Hidden Forest */
+/* Vibe Zoo on the FM-1: the animals' loops, playing along, clips and lights. The panel (app.c) gives it buttons, keys and knobs,
+ * asks for audio, and reads back what to light and draw. The browser version's hp.c is where this comes from: what differs is the
+ * clock (no doubles), undo, clips and saving (fm1.h), the second core, and the buffer behind stutter, tape and half speed. */
+#include "dsp.h"
+#include "small.h"
+
+enum { L_DRUM, L_BASS, L_CHORD, L_LEAD, L_CANDY, NL };
+enum { B_DRUM, B_BASS, B_CHORD, B_LEAD, B_CANDY, B_SETUP, B_HOME, B_CLIPS, B_TRACK, B_STEPS, B_PLAY, B_KEEP, B_SHORT, B_LONG, NB };
+enum { E_NEW, E_GROOVE, E_CHAR, E_K1, E_K2, E_K3, E_K4 };
+enum { M_STUT, M_ROLL, M_TAPE, M_BUILD, M_DROP, M_LOW, M_HIGH, M_ECHO, M_FILL, M_NOKICK, M_SIG, NM };
+enum { P_MAIN, P_SETUP, P_SHELF, P_KEEP, P_EDIT };
+enum { MSG_NONE, MSG_SPEED, MSG_SAVED, MSG_FULL, MSG_LEN, MSG_SOUND, MSG_ADDED, MSG_LATER, MSG_KNOB, MSG_GROOVE, MSG_NEW, MSG_VARY, MSG_BACK, MSG_REPLACED, MSG_KEY, MSG_LEVEL, MSG_PICK, MSG_BUSY, MSG_CHAR, MSG_WHO, MSG_UNDO, MSG_OWN, MSG_SCALE, MSG_CHORDS, MSG_SWAP, MSG_EDIT, MSG_LKEY, MSG_FULLSTEPS, MSG_RIFF, MSG_SNARE, MSG_REVERB, MSG_OCT, MSG_ENV, MSG_NOSAVE, MSG_MOVE, MSG_LAYER, MSG_DRUM, MSG_TELL };
+enum { TELL_PLAY, TELL_KEEP, TELL_OCT, TELL_KNOBS, TELL_NONE };      /* MSG_TELL: press PLAY first, nothing to keep yet, drums have no octave, the knobs are back, nothing was played on this instrument */
+#define F_ABS 1                                  /* deg counts from the key, not the chord (a note somebody played) */
+#define F_CHORD 2                                /* the whole chord */
+#define F_FX 4                                   /* a sound effect, deg says which */
+#define F_SNAP 8                                 /* moved to the nearest note of the chord */
+#define F_HID 16                                 /* written but silent: a busier or simpler turn put it aside */
+#define F_ADD 32                                 /* a turn for busier wrote it, th says which turn */
+#define F_CUT 64                                 /* a turn for simpler takes it out, th says which turn */
+#define F_SLIDE 128                              /* slides into the next note (303 sounds) */
+#define NS 64
+#define NP 4
+typedef struct { i8 deg; u8 vel, len, fl, th; } ev_t;               /* len in quarter steps; th: ENERGY it needs */
+typedef struct { ev_t e[NS][NP]; } mel_t;
+typedef struct { u8 v[ND][NS], th[ND][NS]; } kit_t;
+typedef struct {
+    kit_t k; mel_t m[4]; u8 len[NL], has[NL], mute[NL], patch[NL], prog[4], knob[4];
+    u16 dmute; u8 key, maj; u16 bpm; u16 who;                       /* who: three bits a layer, which animal plays it. Tusk is 0 */
+    /* loops saved by the first version end here; anything new goes at the end and reads as 0 */
+    u8 face, hand, lkey[NL], pump;                                    /* the animal on screen; layers whose sound was picked by hand; a layer's own key; pump: the bass is 1 the off-beat line, 2 the pumping one */
+    i8 snd[4][8], ktw[ND][4]; u8 ksw[ND]; struct { u8 l, s, what; i8 v; } lk[48];      /* edited sounds and drums, settings of single steps */
+    u8 was; i8 wsnd[8]; u8 ech, rsz, own; i8 oct[4]; u8 ed, full[NL], sty, bank, k0[4]; i8 env[4][5], wenv[5];                                       /* the bass sound to go back to after an off-beat line. ech: how much echo, plus one, from the groove. rsz: reverb size in tens of a percent, 0 is 50%. ed: layers with something put in by hand. bank: instruments with the second set of sounds, bass 1, chords 2, lead 4, candy 8; 16: techno's odd drums replaced, by metal, or with 32 as well by wood blocks and soft snares; 64: ENERGY all the way down leaves kick and snare. sty: chords (1) and lead (2) in the animal's own shape, and (4, 8) with its newer sounds. full: how long a layer has been so far, 0 if never changed. own: layers whose length was set by hand, a bit each. oct: how far the white keys are shifted for each instrument */
+} loop_t;
+#define OLDL ((int)__builtin_offsetof(loop_t, face))
+typedef struct { float at; u8 type, a, b, c; } evt_t;                /* in a bar: 0..16 */
+enum { V_NOTE, V_KNOB, V_MOVE, V_MUTE, V_DMUTE };
+#define NEV 96
+typedef struct { loop_t l; u16 ne, moves; evt_t e[NEV]; } bar_t;
+#define NCLIP 48                                 /* 16 to an animal's shelf, 48 in all */
+static struct { u32 magic; loop_t cur; u8 groove, sel, stored, bpmset, keyset, r[3]; } S;
+static loop_t nx; static u8 pend[NL], pend_any, pprog;              /* what comes in at the next bar */
+typedef struct { kit_t k; u8 ed, full, bank; } hk_t; typedef struct { mel_t m; u8 prog[4], pump, ed, full, sty, bank, len; } hm_t;
+#define NH 12
+static u8 hn[NL]; static u32 hseq; static u8 hjoin;      /* hseq: the number of the change being made to the riffs; hjoin: more than one part changes at once, as one change */
+
+static u32 rs = 0x9E3779B9u;
+static u32 rnd(void) { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return rs; }
+/* a divide of its own: the compiler turns one by a constant into a 64-bit multiply, and this chip may spoil a load beside one (fm1-base's bsp/docs/CPU.md) */
+static __attribute__((noinline)) u32 div_(u32 a, u32 b) { return a / b; }
+static __attribute__((noinline)) int ri(int n) { return (int)((rnd() >> 8) % (u32)n); }
+static int chance(int pct) { return ri(100) < pct; }
+
+#include "cast.h"
+#define DRB 112                                  /* the bits of bank that are about the drums */
+static int who_of(const loop_t *l, int i) { return l->who >> (i * 3) & 7; }
+static void who_set(loop_t *l, int i, int f) { l->who = (u16)((l->who & ~(7 << (i * 3))) | f << (i * 3)); }
+static int mood;                                  /* 0 the whole pattern list, 1 or 2 one half of it */
+static const char *pick(const pl_t *p, int half) { int n = p->n; if (half && n > 1) { n /= 2; return p->s[ri(n) + (mood == 2 ? n : mood ? 0 : ri(2) * n)]; } return p->s[ri(n)]; }
+
+/* ================================================================ Tusk's patterns, written by hand
+ * drums: 1-9 is how hard, letters a-i the same but only once ENERGY is up */
+static const char *const HATS[] = {"5.7.5.7.5.7.5.7.", "4364436443644364", ".5.4.5.4.5.4.5.6", "6..56..56..56.5.", "..5...5...5...56", "53.553.553.553.5"};
+static const char *const OPENS[] = {"..8...8...8...8.", "..8...8...8...8.", "..8...8...8..68.", "..7...8...7...8b"};
+static const char *const CLAPS[] = {"....9.......9...", "....9.......9...", "....9.......9..c", "....9..3....9...", "....9.......9.4."};
+static const char *const SHAKES[] = {"3264326432643264", "c.5c..5c..5c..5c", "..5.3.5...5.3.5.", "4b5b4b5b4b5b4b5b"};
+static const char *const TAMBS[] = {"....6.......6...", "..6...6...6...6.", "c.4c..4c..4c..4c", "..5..5....5..5.."};
+static const char *const CONGA[] = {"...5..7....5..6.", "..6..6....6..6.6", "6..5..6...5.6...", "...6.6.....6.64.", ".5.....6.5....6."};
+static const char *const CONGL[] = {".......7......5.", "......7........6", "...6......6.....", "7.........7..5..", "....5......6...."};
+static const char *const RIMS[] = {"...6..6....6....", "..6..6..6..6....", "......6..6....6.", "...6......6..6..", "6..6..6...6..6.."};
+static const char *const BELLS[] = {"6..6..6...6.6...", "..5.5..5..5.5..5", "......6.......6."};
+static const char *const SNAPS[] = {"....7.......7...", "............7..5", "....5..5....5..."};
+/* bass, lead: digits are steps of the scale up from the chord (bass) or the key (lead); o is the octave, - holds */
+static const char *const BASS[] = {
+    "..0-..0-..0-..o.", "0-.0..0..0-..46.", "0..0..o...0.6.4.", "..00..0...00..6.", "0-..0.o.0-..6.o.", "0--..0..6-..4...",
+    "..0..00...0.o..6", "0.o.0.o.0.o.6.4.", "0-.0-..0.4-..6-.", "..0-.0..o-..6-4-", "0...0..0..0.6.o.", ".0-..0-..0-.4.6."};
+static const char *const CHORDS[] = {
+    "x..x..x...x..x..", "..x-..x-..x-..x-", "x--x--x---x-x---", "...x..x....x..x.", "x-.x-.x-..x-..x-", "..x..x....x..x..",
+    "x-----..x..x..x-", "....x-..x..x..x.", "x..x..x..x..x-x-", "..x-.x-...x-.x-x", "x---------..x-x-"};
+static const char *const LEADS[] = {
+    "....4..3..2.....", "..6.6...4.......", "......2..3..4...", "0..0....6..0....", "..4...4..6......", "7.....6.4.......",
+    "...2..3.....2...", "..7..7....6.....", "......6.7.......", "4..4..4.....3...", "..0...3.2.......", "0.....2..0......"};
+static const char *const CHOPS[] = {"......4.........", "..........4..4..", "...0............", "......2.....2...", "............7...", "..4............."};
+static const i8 PR4[][4] = {{0, 5, 2, 6}, {0, 3, 5, 6}, {0, 0, 3, 4}, {0, 6, 5, 6}, {0, 2, 3, 5}, {0, 5, 3, 4}, {5, 6, 0, 0}, {0, 3, 0, 6}, {3, 0, 5, 4}, {0, 4, 5, 3}};
+#define N(a) ((int)(sizeof(a) / sizeof *(a)))
+
+static void lane(kit_t *k, int d, const char *s, int from, int to)
+{
+    int i; for (i = from; i < to; i++) { char c = s[i & 15]; k->v[d][i] = c >= '1' && c <= '9' ? (u8)(20 + (c - '0') * 11) : c >= 'a' && c <= 'i' ? (u8)(20 + (c - 'a' + 3) * 11) : 0; k->th[d][i] = c >= 'a' ? (u8)(56 + ri(40)) : 0; }
+}
+static void extras(kit_t *k)                      /* more hits as ENERGY goes up */
+{
+    int i; for (i = 0; i < NS; i++) {
+        if (!k->v[D_HAT][i]) { k->v[D_HAT][i] = (u8)(34 + ri(20)); k->th[D_HAT][i] = (u8)(52 + ri(50)); }
+        if ((i & 3) == 2 && !k->v[D_RIDE][i]) { k->v[D_RIDE][i] = 76; k->th[D_RIDE][i] = 88; }
+        if (!k->v[D_SHAKE][i]) { k->v[D_SHAKE][i] = (u8)((i & 3) == 2 ? 66 : 40); k->th[D_SHAKE][i] = 72; }
+        if ((i & 15) == 14 && !k->v[D_KICK][i]) { k->v[D_KICK][i] = 78; k->th[D_KICK][i] = 100; }
+    }
+}
+static void fills(kit_t *k)
+{
+    int a = ri(3), i;
+    if (a == 0) { k->v[D_CLAP][30] = 80; k->v[D_CLAP][31] = 60; } else if (a == 1) { k->v[D_CONGLO][29] = 90; k->v[D_CONGA][30] = 84; k->v[D_CONGA][31] = 96; } else k->v[D_TOM][30] = 90;
+    for (i = 56; i < 64; i++) if ((a != 1 || i > 58) && (i & 1 || i > 60)) { int d = a == 0 ? D_SNARE : a == 1 ? D_TOM : D_SNAP; k->v[d][i] = (u8)(46 + (i - 56) * 9); k->th[d][i] = 0; }
+}
+static int layer_perc(int which) { static const u8 D[] = {D_CONGA, D_RIM, D_BELL, D_TAMB, D_SHAKE, D_SNAP}; return D[which % 6]; }
+static void clear_lane(kit_t *k, int d) { memset(k->v[d], 0, NS); memset(k->th[d], 0, NS); }
+static void perc(kit_t *k, int d)
+{
+    switch (d) {
+    case D_CONGA: { int p = ri(N(CONGA)); lane(k, D_CONGA, CONGA[p], 0, NS); lane(k, D_CONGLO, CONGL[ri(N(CONGL))], 0, NS); break; }
+    case D_RIM: lane(k, d, RIMS[ri(N(RIMS))], 0, NS); break;
+    case D_BELL: lane(k, d, BELLS[ri(N(BELLS))], 0, NS); break;
+    case D_TAMB: lane(k, d, TAMBS[ri(N(TAMBS))], 0, NS); break;
+    case D_SHAKE: lane(k, d, SHAKES[ri(N(SHAKES))], 0, NS); break;
+    default: lane(k, d, SNAPS[ri(N(SNAPS))], 0, NS);
+    }
+}
+static void no_double(kit_t *k) { int i; for (i = 0; i < NS; i++) if (k->v[D_OPEN][i] && !k->th[D_OPEN][i]) k->v[D_HAT][i] = 0; }
+static void clap_lane(kit_t *k, int f, int from)    /* clap or snare. Sssven is all or nothing: a steady backbeat on the driving side, none on the minimal one, and nothing else that sounds like a stray one */
+{
+    const style_t *y = &STYLE[f]; const char *s = pick(&y->clap, y->half); int both; if (f != C_SSSVEN) { lane(k, y->clapd, s, from, NS); return; }
+    clear_lane(k, D_SNARE); clear_lane(k, D_CLAP); clear_lane(k, D_RIM); clear_lane(k, D_SNAP); if (mood != 2) return; both = chance(45); lane(k, D_SNARE, s, from, NS); if (both) lane(k, D_CLAP, "....6.......6...", from, NS);
+}
+static int snare_in(const kit_t *k) { int i; for (i = 0; i < NS; i++) if ((k->v[D_SNARE][i] && !k->th[D_SNARE][i]) || (k->v[D_CLAP][i] && !k->th[D_CLAP][i])) return 1; return 0; }
+static int backbeat(const kit_t *k) { int i; for (i = 4; i < NS; i += 8) if (!k->v[D_SNARE][i] && !k->v[D_CLAP][i]) return 0; return 1; }
+static void little_fill(kit_t *k)                  /* techno: a few soft taps before bar 1 comes round, never on the kick or the snare, and only in the busier versions */
+{
+    static const u8 F[4][4] = {{58, 61, 63, 0}, {57, 59, 62, 0}, {59, 62, 63, 0}, {54, 57, 61, 0}}; const u8 *p = F[ri(4)]; int i, half = chance(40);
+    for (i = 0; i < 3; i++) { int d = mood == 2 && i ? D_TOM : i & 1 ? D_CONGLO : D_CONGA, t = p[i]; if (!k->v[d][t]) { k->v[d][t] = (u8)(56 + i * 8); k->th[d][t] = 45; } if (half && t > 57 && !k->v[d][t - 32]) { k->v[d][t - 32] = (u8)(48 + i * 6); k->th[d][t - 32] = 60; } }
+}
+static void gen_drums_as(kit_t *k, int f)           /* the others' drums, from their pattern lists */
+{
+    const style_t *y = &STYLE[f]; int i, n, a, on = 0; memset(k, 0, sizeof *k);
+    if (y->half && !mood) mood = f == C_SSSVEN ? 1 : 1 + ri(2);
+    lane(k, D_KICK, pick(&y->kick, y->half), 0, NS); clap_lane(k, f, 0); lane(k, D_OPEN, pick(&y->open, y->half), 0, NS); lane(k, D_HAT, pick(&y->hat, y->half), 0, NS);
+    n = y->minp + ri(2); while (n > 0) { a = ri(NPERC); if (on >> a & 1) continue; on |= 1 << a; n--; if (f == C_SSSVEN && mood != 2 && y->pd[a] == D_TOM) continue; lane(k, y->pd[a], pick(&y->pc[a], y->half), 0, NS); }
+    no_double(k);
+    if (f == C_SSSVEN) little_fill(k);
+    else if (f == C_SQUELCH) { k->v[D_CLAP][30] = 74; for (i = 58; i < 64; i++) k->v[D_SNARE][i] = (u8)(38 + (i - 58) * 13); }
+    else if (f == C_STRETCH) { k->v[D_TOM][30] = 88; for (i = 58; i < 64; i++) if (i != 61) k->v[i & 1 ? D_SNARE : D_TOM][i] = (u8)(56 + (i - 58) * 10); }
+    else if (f == C_TOCO) { k->v[D_TOM][29] = 84; k->v[D_TOM][30] = 96; for (i = 57; i < 64; i++) if (i != 59) k->v[i & 1 ? D_TOM : i & 2 ? D_SNAP : D_CONGA][i] = (u8)(58 + (i - 57) * 10); }
+    else fills(k);
+    extras(k); no_double(k); k->v[D_CRASH][0] = 0;
+}
+static void vary_drums_as(kit_t *k, int f)
+{
+    const style_t *y = &STYLE[f]; int w = ri(6), i, a, on = -1, tries = 12; if (y->half && !mood) mood = f == C_SSSVEN ? 1 : 1 + ri(2);
+    if (w == 0) lane(k, D_HAT, pick(&y->hat, y->half), 0, NS); else if (w == 1) clap_lane(k, f, 0); else if (w == 2 && f != C_SSSVEN) lane(k, D_KICK, pick(&y->kick, y->half), 0, NS);
+    else { while (tries-- && on < 0) { a = ri(NPERC); for (i = 0; i < 16; i++) if (k->v[y->pd[a]][i] && !k->th[y->pd[a]][i]) on = y->pd[a]; } if (on >= 0) clear_lane(k, on); a = ri(NPERC); if (f == C_SSSVEN) { if (mood != 2 && y->pd[a] == D_TOM) a = 1; if (on == D_CONGA || on == D_CONGLO || on == D_TOM) little_fill(k); } lane(k, y->pd[a], pick(&y->pc[a], y->half), 0, NS); }
+    if (f == C_SSSVEN) clap_lane(k, f, 0);
+    extras(k); no_double(k);
+}
+static void gen_drums(kit_t *k)
+{
+    int a, b, i; memset(k, 0, sizeof *k);
+    lane(k, D_KICK, "9...9...9...9...", 0, NS);
+    if (chance(18)) { k->v[D_KICK][31] = 74; k->v[D_KICK][63] = 74; }
+    lane(k, D_CLAP, CLAPS[ri(N(CLAPS))], 0, NS); lane(k, D_OPEN, OPENS[ri(N(OPENS))], 0, NS); lane(k, D_HAT, HATS[ri(N(HATS))], 0, NS);
+    a = ri(6); b = (a + 1 + ri(5)) % 6; perc(k, layer_perc(a)); if (chance(75)) perc(k, layer_perc(b));
+    for (i = 0; i < NS; i++) if (k->v[D_OPEN][i] && !k->th[D_OPEN][i]) { k->v[D_HAT][i] = 0; }
+    fills(k); extras(k); for (i = 0; i < NS; i++) if (k->v[D_OPEN][i] && !k->th[D_OPEN][i]) k->v[D_HAT][i] = 0;
+    k->v[D_CRASH][0] = 0;
+}
+static void vary_drums(kit_t *k)
+{
+    int w = ri(5), i, a;
+    if (w == 0) { lane(k, D_HAT, HATS[ri(N(HATS))], 0, NS); }
+    else if (w == 1) { lane(k, D_CLAP, CLAPS[ri(N(CLAPS))], 0, NS); clear_lane(k, D_SNAP); if (chance(50)) perc(k, D_SNAP); }
+    else { static const u8 P[] = {D_CONGA, D_RIM, D_BELL, D_TAMB, D_SHAKE}; int on = -1, tries = 8;
+        while (tries--) { a = P[ri(5)]; for (i = 0; i < 16; i++) if (k->v[a][i] && !k->th[a][i]) on = a; if (on >= 0) break; }
+        if (on >= 0) { clear_lane(k, on); if (on == D_CONGA) clear_lane(k, D_CONGLO); } perc(k, P[ri(5)]); }
+    extras(k); for (i = 0; i < NS; i++) if (k->v[D_OPEN][i] && !k->th[D_OPEN][i]) k->v[D_HAT][i] = 0;
+}
+static void put(mel_t *m, int at, int deg, int vel, int len, int fl, int th)
+{
+    int i; for (i = 0; i < NP; i++) if (!m->e[at][i].vel) { ev_t *e = &m->e[at][i]; e->deg = (i8)deg; e->vel = (u8)vel; e->len = (u8)len; e->fl = (u8)fl; e->th = (u8)th; return; }
+}
+static void line(mel_t *m, const char *s, int from, int to, int shift, int fl, int base)
+{
+    int i, j; for (i = from; i < to; i++) { char c = s[i & 15]; int dg, len = 3;
+        memset(m->e[i], 0, sizeof m->e[i]);
+        if (c == '.' || c == '-' || c == '~') continue;
+        dg = c == 'o' ? 7 : c == 'u' ? -3 : c == 'x' ? 0 : c - '0'; for (j = i + 1; j < to && (s[j & 15] == '-' || s[j & 15] == '~'); j++) len += 4;
+        if (j < to && s[(j - 1) & 15] == '~') { put(m, i, dg + shift, base + ri(9), len + 2, fl | F_SLIDE, 0); continue; }
+        put(m, i, dg + shift, base + ((i & 3) == 0 ? 14 : 0) + ri(9), len, fl | (fl & F_SNAP && (i & 3) ? 0 : 0), 0); }
+}
+static void gen_bass(mel_t *m)
+{
+    int a = ri(N(BASS)), b = ri(N(BASS)), i; memset(m, 0, sizeof *m);
+    line(m, BASS[a], 0, 16, 0, 0, 92); line(m, BASS[a], 16, 24, 0, 0, 92); line(m, BASS[chance(65) ? b : a], 24, 32, 0, 0, 92);
+    line(m, BASS[a], 32, 48, 0, 0, 92); line(m, BASS[a], 48, 56, 0, 0, 92); line(m, BASS[ri(N(BASS))], 56, 64, 0, 0, 92);
+    for (i = 0; i < NS; i++) if (!m->e[i][0].vel && (i & 3) && chance(45)) put(m, i, chance(60) ? 0 : 7, 70, 2, 0, 58 + ri(60));
+}
+static const i8 PRN[8][4] = {{0, 0, 0, 0}, {0, 0, 3, 3}, {0, 0, 5, 5}, {0, 0, 5, 6}, {0, 0, 0, 6}, {0, 3, 0, 3}, {0, 0, 6, 5}, {5, 5, 0, 0}};      /* Tusk's new ideas: sit on a chord, then lean away from it */
+static void gen_prog(u8 *p) { const i8 *q = PR4[ri(N(PR4))]; int i; for (i = 0; i < 4; i++) p[i] = (u8)q[i]; if (chance(30)) { p[2] = p[0]; p[3] = p[1]; } }
+static void gen_chords(mel_t *m)
+{
+    int a = ri(N(CHORDS)), b = ri(N(CHORDS)), i; memset(m, 0, sizeof *m);
+    line(m, CHORDS[a], 0, 24, 0, F_CHORD, 88); line(m, CHORDS[chance(55) ? b : a], 24, 32, 0, F_CHORD, 88);
+    line(m, CHORDS[a], 32, 56, 0, F_CHORD, 88); line(m, CHORDS[b], 56, 64, 0, F_CHORD, 88);
+    for (i = 0; i < NS; i++) if (!m->e[i][0].vel && chance(25)) put(m, i, 0, 62, 2, F_CHORD, 66 + ri(55));
+}
+/* What keeps a riff from sounding like an exercise: it stays on a few notes of the five note scale, and when it comes round again
+ * one or two things about it have changed, never the whole of it. */
+#define LEAD_FL(f) ((f) == C_LEROY || (f) == C_TOCO ? F_SNAP : 0)       /* disco and the montuno follow the chords; everyone else's hook stays put over them */
+static int near_note(int l, int d)                   /* a neighbour in the five note scale; the bass only knows its root, the octave and the note below */
+{
+    static const i8 P[9] = {-1, 0, 2, 3, 4, 6, 7, 9, 10}, B[4] = {-1, 0, 0, 7}; int i; if (l == L_BASS) { i = B[ri(4)]; return i == d ? (d ? 0 : 7) : i; }
+    for (i = 0; i < 8 && P[i] < d; i++) {} i += P[i] != d ? 0 : chance(50) ? 1 : -1; if (i < 1) i = 2; if (i > 7) i = 6; return P[i];
+}
+static void develop(mel_t *m, int l, int from, int to, int fl)      /* one small change between two steps */
+{
+    int on[16], n = 0, i, k; ev_t t; for (i = from; i < to && n < 16; i++) if (m->e[i][0].vel && !(m->e[i][0].fl & F_FX)) on[n++] = i;
+    if (!n) { put(m, from + (ri(2) ? 6 : 3), l == L_CHORD ? 0 : l == L_BASS ? 0 : 7, 78, 3, fl, 0); return; }
+    k = ri(l == L_CHORD ? 3 : 5); i = on[n - 1];
+    if (k == 0 && n > 2) { memset(m->e[on[1 + ri(n - 1)]], 0, sizeof m->e[0]); return; }              /* leave one out */
+    if (k <= 1) { int to_ = i + (chance(50) && i + 1 < to ? 1 : -1); if (to_ >= from && !m->e[to_][0].vel) { t = m->e[i][0]; memset(m->e[i], 0, sizeof m->e[0]); if (t.len > 7) t.len = 7; m->e[to_][0] = t; return; } }      /* late, or early */
+    if (l == L_CHORD || k == 2) { for (k = to - 1; k > from && m->e[k][0].vel; k--) {} if (k > i + 1) k = i + 2 < to ? i + 2 : k; if (!m->e[k][0].vel) { t = m->e[i][0]; if (t.len > 3) t.len = 3; if (m->e[i][0].len > (k - i) * 4) m->e[i][0].len = (u8)((k - i) * 4 - 1); t.fl &= (u8)~F_SLIDE; t.vel = (u8)(t.vel * 4 / 5); m->e[k][0] = t; return; } }      /* say the last one again, softer */
+    m->e[i][0].deg = (i8)near_note(l, m->e[i][0].deg);                                                /* end somewhere else */
+}
+static void feel(mel_t *m) { int i, w = (int)(rnd() >> 6); for (i = 0; i < NS; i++) if (m->e[i][0].vel) m->e[i][0].vel = (u8)((w >> (i & 15) & 1 ? 104 : i & 3 ? 88 : 80) + ri(9)); }      /* the weight is not on the beat */
+static void unfold(mel_t *m, const char *a, int l, int fl, int base)      /* a 4 bar line from a 1 bar riff: said, turned, said, turned another way */
+{
+    memset(m, 0, sizeof *m); line(m, a, 0, NS, 0, fl, base); develop(m, l, 24, 32, fl); if (chance(35)) develop(m, l, 24, 32, fl); develop(m, l, 56, 64, fl); develop(m, l, 52, 64, fl);
+}
+static void roll(mel_t *m) { int i; for (i = 0; i < NS; i++) if (m->e[i][0].vel && !m->e[i][0].th) m->e[i][0].vel = (u8)(((i & 3) == 2 ? 116 : (i & 3) == 3 ? 92 : (i & 3) == 1 ? 78 : 100) + ri(7)); }      /* a rolling bass leans on the off-beat */
+static void gen_lead(mel_t *m) { unfold(m, LEADS[ri(N(LEADS))], L_LEAD, 0, 84); feel(m); }
+static void breath(mel_t *m) { if (chance(30)) put(m, 62, X_REV, 46, 1, F_FX, 0); }      /* noise is a rare thing: at most one short, soft breath into the top of a 4 bar loop. Length 1 marks the short one */
+static void gen_candy(mel_t *m)
+{
+    int a = ri(N(CHOPS)), i, x; memset(m, 0, sizeof *m);
+    line(m, CHOPS[a], 0, 16, 0, F_SNAP, 74);
+    for (i = 16; i < 64; i++) if ((i & 31) < 16 && chance(80)) memcpy(m->e[i], m->e[i & 15], sizeof m->e[i]);
+    { static const u8 X[] = {X_ZAP, X_BLIP, X_RIMECHO, X_CHIRP}; static const u8 AT[] = {13, 15, 7, 11, 27, 29}; x = X[ri(4)]; i = AT[ri(6)]; put(m, i, x, 80, 4, F_FX, 0); if (i + 32 < 64) put(m, i + 32, X[ri(4)], 80, 4, F_FX, 0); }
+    breath(m);
+}
+/* A line played the 303 way. The same steps of every bar are hit hard, which opens the filter and shortens it; the rest stay well
+ * under them. Between neighbouring notes some slide: the second is not struck again, the pitch and the filter just run on. */
+static void acid(mel_t *m, int l)
+{
+    static const u16 AC[] = {0x4924, 0x2492, 0x8948, 0x9248, 0x4844, 0x2224, 0x8488, 0x5290}; int i, j, a = AC[ri(N(AC))], s = (int)(rnd() >> 8) & (int)(rnd() >> 8 | rnd() >> 9), any = 0;
+    for (i = 0; i < 16; i++) any += m->e[i][0].vel && a >> i & 1; if (!any) for (i = 15, j = 0; i >= 0 && !j; i--) if (m->e[i][0].vel) { a |= 1 << i; j = 1; }
+    for (i = 0; i < NS; i++) for (j = 0; j < NP; j++) { ev_t *e = &m->e[i][j]; if (!e->vel || e->fl & F_FX) continue; e->vel = (u8)(a >> (i & 15) & 1 ? 124 : 74 + ri(12));
+        if (l != L_CHORD && s >> (i & 15) & 1 && (i & 15) < 15 && e->len <= 5 && m->e[i + 1][0].vel && m->e[i + 1][0].deg != e->deg && !(m->e[i + 1][0].fl & F_FX)) { e->fl |= F_SLIDE; e->len = 5; } }
+}
+static void gen_mel_as(int layer, mel_t *m, u8 *prog, int f)
+{
+    const style_t *y = &STYLE[f]; int i; if (y->half && !mood) mood = 1 + ri(2);
+    if (layer == L_BASS) { unfold(m, pick(&y->bass, y->half), L_BASS, 0, 92); if (f == C_HUMPHREY || f == C_SSSVEN || f == C_TOCO) roll(m); if (f == C_SQUELCH) acid(m, layer); else for (i = 0; i < NS; i++) if (!m->e[i][0].vel && (i & 3) && chance(30)) put(m, i, 0, 62, 2, 0, 58 + ri(60)); }
+    else if (layer == L_CHORD) { const i8 *q = (f == C_SSSVEN && mood == 2 ? PRD : PRX[f])[ri(8)]; unfold(m, pick(&y->chord, y->half), L_CHORD, F_CHORD, 88); if (f == C_SQUELCH) acid(m, layer); for (i = 0; i < 4; i++) prog[i] = (u8)q[i]; }
+    else if (layer == L_LEAD) { unfold(m, pick(&y->lead, y->half), L_LEAD, LEAD_FL(f), 84); feel(m); if (f == C_SQUELCH) acid(m, layer); }
+    else { static const u8 X[] = {X_ZAP, X_BLIP, X_RIMECHO, X_CHIRP}, AT[] = {13, 15, 7, 11, 27, 29}; int nx_ = f == C_HUMPHREY || f == C_TOCO || f == C_SSSVEN ? 3 : 4; memset(m, 0, sizeof *m);     /* the effects are Tusk's names for them; whoever plays the layer uses their own */
+        line(m, pick(&y->chop, y->half), 0, 16, 0, F_SNAP, 74); for (i = 16; i < 64; i++) if ((i & 31) < 16 && chance(80)) memcpy(m->e[i], m->e[i & 15], sizeof m->e[i]);
+        if (f == C_SQUELCH) { acid(m, layer); if (chance(35)) put(m, AT[ri(4)] + 32, X_ZAP, 84, 4, F_FX, 0); return; }      /* all of it is a 303, and now and then a filter opening wide */
+        i = AT[ri(6)]; if ((f != C_HUMPHREY && f != C_TOCO && f != C_SSSVEN) || chance(50)) put(m, i, X[ri(nx_)], 84, 4, F_FX, 0); if (i + 32 < 64) put(m, i + 32, X[ri(nx_)], 84, 4, F_FX, 0); if (f != C_SSSVEN) breath(m); }      /* in techno a burst of noise can read as a snare */
+}
+/* The two basslines everyone knows: one note between the kicks, and the same note under the kick too, pumped hard. */
+static const char *const PUMPS[2] = {"..0-..0-..0-..0-", "0-0-0-0-0-0-0-0-"};
+static const u8 PUMP_SND[NC][2] = {{1, 0}, {1, 0}, {2, 22}, {2, 0}, {2, 34}, {2, 34}, {1, 20}};       /* which of the animal's basses, and how much longer it rings: ROUND SUB, FUZZ BASS, GROWLER, REESE, SQUARE 303, SYNTH FUNK, HIP SHAKER */
+static void pump_line(mel_t *m, int kind) { memset(m, 0, sizeof *m); line(m, PUMPS[kind - 1], 0, NS, 0, 0, 104); }
+static void pump_sound(loop_t *l) { int f = who_of(l, 1); if (l->hand & 2) return; l->was = l->patch[1] & 3; memcpy(l->wsnd, l->snd[0], 8); memcpy(l->wenv, l->env[0], 5); memset(l->env[0], 0, 5); l->patch[1] = (u8)((l->patch[1] & 0xFC) | PUMP_SND[f][0]); memset(l->snd[0], 0, 8); l->snd[0][5] = (i8)PUMP_SND[f][1]; }      /* unless the sound was picked by hand */
+static void pump_set(loop_t *l, int kind) { int had = l->pump; l->pump = (u8)kind; if (kind && !had) pump_sound(l); else if (had && !kind && !(l->hand & 2)) { l->patch[1] = (u8)((l->patch[1] & 0xFC) | (l->was & 3)); memcpy(l->snd[0], l->wsnd, 8); memcpy(l->env[0], l->wenv, 5); } }
+/* ENERGY is for the drums only. Riffs are written with some optional notes; this settles, once, which of them are in, */
+#define RIFF_EN 40                               /* and how busy a new riff is */
+static void settle(mel_t *m, int en)
+{
+    int i, j; for (i = 0; i < NS; i++) for (j = 0; j < NP; j++) { ev_t *e = &m->e[i][j]; if (e->th && !(e->fl & (F_ADD | F_CUT))) { if (e->th > en) memset(e, 0, sizeof *e); else e->th = 0; } }
+}
+static void settle_all(loop_t *l) { int i; for (i = 0; i < 4; i++) settle(&l->m[i], l->knob[0]); }
+static void vary_mel(int layer, mel_t *m, int f)
+{
+    int i, j, n = 0, l_ = layer; mel_t t; const style_t *y = &STYLE[f];
+    if (f && layer == L_CHORD) { const char *a = pick(&y->chord, y->half); int q = 8 + 16 * ri(2); line(m, a, q, q + 8, 0, F_CHORD, 88); line(m, a, q + 32, q + 40, 0, F_CHORD, 88); if (f == C_SQUELCH) acid(m, layer); return; }
+    if (f && layer == L_CANDY) { gen_mel_as(layer, &t, 0, f); for (i = 0; i < NS; i++) if ((i & 15) >= 8) memcpy(m->e[i], t.e[i], sizeof t.e[i]); return; }
+    if (layer == L_CHORD) { int a = ri(N(CHORDS)); if (chance(50)) { line(m, CHORDS[a], 8, 16, 0, F_CHORD, 88); line(m, CHORDS[a], 40, 48, 0, F_CHORD, 88); } else { line(m, CHORDS[a], 24, 32, 0, F_CHORD, 88); line(m, CHORDS[a], 56, 64, 0, F_CHORD, 88); } return; }
+    if (layer == L_CANDY) { gen_candy(&t); for (i = 0; i < NS; i++) if ((i & 15) >= 8) memcpy(m->e[i], t.e[i], sizeof t.e[i]); return; }
+    for (i = 0; i < 16 && n < 2; i++) { int s = ri(16); ev_t *e = &m->e[s][0]; if (!e->vel || e->th) continue; n++;
+        if (layer == L_BASS) { int d = s ? near_note(l_, e->deg) : 0; for (j = s; j < NS; j += 16) if (m->e[j][0].vel) m->e[j][0].deg = (i8)d; }
+        else { int d = near_note(l_, e->deg); for (j = s; j < NS; j += 16) if (m->e[j][0].vel) m->e[j][0].deg = (i8)d; } }
+    if (layer == L_LEAD) { develop(m, layer, 24, 32, LEAD_FL(f)); develop(m, layer, 56, 64, LEAD_FL(f)); if (chance(50)) { j = ri(16); for (i = j; i < NS; i += 16) { int q = (i & ~15) | ((j + 3) & 15); if (m->e[i][0].vel && !m->e[q][0].vel) { m->e[q][0] = m->e[i][0]; m->e[q][0].len = 3; } } } return; }
+    if (y->bass.n && chance(50)) { const char *a = pick(layer == L_BASS ? &y->bass : &y->lead, y->half); int o = 8 * ri(2) + 4, k; for (k = 0; k < 4; k++) line(m, a, k * 16 + o, k * 16 + o + 4, 0, layer == L_LEAD ? F_SNAP : 0, 88); if (f == C_SQUELCH) acid(m, layer); return; }
+    if (chance(50)) { int a = ri(12), f = 8 * ri(2) + 4, k; for (k = 0; k < 4; k++) line(m, (layer == L_BASS ? BASS : LEADS)[a], k * 16 + f, k * 16 + f + 4, 0, layer == L_LEAD ? F_SNAP : 0, 88); }
+}
+
+/* ================================================================ playing */
+static float st_len; static u8 st_mode; static float tape_v, tape_p;      /* stutter, tape stop and half speed */
+static u8 mine[NM], sig_face;                       /* effects the player has switched on: they stay until switched off, over clips too */
+static void do_move(int m, int on);
+static u8 playing, page, held[NB], move_on[NM], move_want[NM], used_hold[NB], play_used, everplayed;
+static float phf; static u32 stepn;                                     /* now is step stepn + phf (phf mostly -1..0): no double needed */
+static float sr_now; static i32 disp[136];
+static u32 now_ms_f; static u32 btn_t[NB], key_t[16]; static u32 clockf;
+static i32 msg, msg_a, msg_b; static u32 msg_t;
+static float duck, buildp, lpc = 18000.f; static u8 building, drop_wait, sig_on;
+static u8 drop_down, drop_reset; static u32 drop_t;      /* DROP: a tap leaves the knobs, holding it a little longer puts TONE and REVERB back as it lands */
+#define HOLD_MS 350
+static i32 clip_play = -1, clip_next = -1, clip_bar; static u16 clip_ev; static u8 clip_moves;
+static i32 face_next = -1, bpm_to, glide_n; static u8 shelf_face, hush, kit_now = 255; static u32 solo_to, low_to; static float sigv, hushg = 1.f;
+static u8 live_n, rec_on, kept_n, keep_pick, store_waiting; static u32 keep_t;
+/* the phrase being played, for ADD IT */
+typedef struct { u32 at; i8 deg; u8 vel; u8 len; } pn_t;
+#define NPN 128
+static pn_t pn[NPN]; static int npn, plast_layer = -1; static u32 plast_end; static u8 offer;      /* pn: what was played last on the white keys, up to four bars; offer: it is finished, the next note starts a new one */
+typedef struct { u8 down, queued, sound, hold; u32 step; int pi, ri; } kst_t; static kst_t ks[16];
+#define CUR (S.cur)
+static float bph; static void lk_set(int l, int s, int what, int v); static void taste(int l); static void kit_sync(void);
+static void say(int m, int a, int b) { msg = m; msg_a = a; msg_b = b; msg_t = now_ms_f; }
+static int good(const loop_t *l); static void pump_set(loop_t *l, int on); static int own_keys(const loop_t *l); static int shelf_room(int f);
+#include "fm1.h"
+static float swing(void) { return CUR.knob[2] * (1.f / 127.f) * .34f * STYLE[who_of(&CUR, 0)].swing; }
+static float ev_at(u32 s) { return (float)s + (s & 1 ? swing() : 0.f); }
+static const u8 SC[6][7] = {{0, 2, 3, 5, 7, 8, 10}, {0, 2, 4, 5, 7, 9, 11}, {0, 2, 3, 5, 7, 9, 10}, {0, 1, 3, 5, 7, 8, 10}, {0, 2, 4, 5, 7, 9, 10}, {0, 2, 3, 5, 7, 8, 11}};     /* minor, major, dorian, phrygian, mixolydian, harmonic minor */
+static u8 K_, J_;                                /* the key and scale in force: the song's, or a layer's own */
+static void use_key(int l) { if (l && CUR.lkey[l]) { K_ = (u8)((CUR.lkey[l] - 1) % 12); J_ = (u8)((CUR.lkey[l] - 1) / 12); } else { K_ = CUR.key; J_ = CUR.maj; } }
+static int semi(int deg) { int o = 0; while (deg < 0) { deg += 7; o--; } while (deg >= 7) { deg -= 7; o++; } return SC[J_][deg] + 12 * o; }
+static int prog_bars(void) { int b = CUR.has[L_CHORD] ? CUR.len[L_CHORD] / 16 : 2; return b < 1 ? 1 : b; }
+static int chord_at(u32 st) { return CUR.prog[(st / 16) % (u32)prog_bars()]; }
+static int chord_for(int l, u32 st) { return chord_at(CUR.own >> l & 1 ? st % CUR.len[l] : st); }      /* a line cut to one bar stays on that bar's chord, so it truly repeats. Loops whose lengths nobody touched move with the chords, as they always did */
+static int basekey(int layer)                       /* the lowest key note of a layer's range */
+{
+    static const u8 LO[NL] = {0, 33, 53, 60, 60}; int b = LO[layer]; use_key(layer); while (b % 12 != K_) b++; return b;
+}
+static int in_chord(int deg, int root) { int d = ((deg - root) % 7 + 7) % 7; return d == 0 || d == 2 || d == 4 || d == 6; }
+static int snap(int deg, int root) { if (in_chord(deg, root)) return deg; return in_chord(deg - 1, root) ? deg - 1 : deg + 1; }
+static int good(const loop_t *l) { int i, ok = l->bpm >= 60 && l->bpm <= 180 && l->key < 12 && l->maj < 6 && l->face < NC && l->pump < 3 && l->was < 4 && l->ech <= 128 && l->rsz <= 10 && l->ed < 32 && l->bank < 128; for (i = 0; i < 4; i++) ok = ok && l->oct[i] >= -2 && l->oct[i] <= 2; for (i = 0; i < NL; i++) { int n = l->len[i]; ok = ok && (n == 4 || n == 8 || n == 16 || n == 32 || n == 64) && who_of(l, i) < NC && l->lkey[i] <= 24; } for (i = 0; i < 48; i++) if (l->lk[i].v && (l->lk[i].l >= NL || l->lk[i].s >= NS)) ok = 0; for (i = 0; i < ND; i++) if (l->ksw[i] > NC * 2) ok = 0; return ok; }
+static int patch_of(int l) { return CUR.patch[l] & 3; }
+static patch_t ep[4];
+static float up(float v, float oct) { return v ? ex2(v * oct * (1.f / 64.f)) : 1.f; }
+#define ACB(l) (8 << (l))                         /* in sty: this instrument has Squelch's third set, the one that is all 303 */
+static int acidic(int l) { return l && CUR.sty & ACB(l) && who_of(&CUR, l) == C_SQUELCH; }
+#define SHP(l) (CUR.sty >> ((l) - 2) & 1)            /* only for the chords and the lead */
+static int newer(int l) { return (l == L_CHORD || l == L_LEAD) && CUR.sty >> l & 1 && who_of(&CUR, l) == C_SSSVEN && !patch_of(l); }
+static const patch_t *second(int l) { int i = CUR.bank >> (l - 1) & 1 ? NEW2[who_of(&CUR, l)][l - 1][patch_of(l)] : 0; return i ? &PATCH2[i - 1] : 0; }
+static int set_of(int l) { return acidic(l) ? 32 : second(l) ? 128 : 64 * newer(l); }      /* which set of sounds, for your own patches */
+static const patch_t *fac(int l) { const patch_t *q = second(l); return acidic(l) ? &PATCH3[l - 1][patch_of(l)] : q ? q : newer(l) ? l == L_CHORD ? &DEEP_DUB : &HYPNO_PING : &PATCH[who_of(&CUR, l)][l - 1][patch_of(l)]; }
+/* the envelope, turned by hand. env: hold (from 0), decay, sustain, release, and 1 once any of it was turned; the attack is snd[4], and
+ * snd[5], LENGTH, moves decay, sustain and release together. Loops from before this have it at 0 and sound as they did */
+static float hold_s(const i8 *e) { return e[0] > 0 ? .005f * ex2((float)e[0] * .125f) : 0; }
+static void env_in(patch_t *p, const i8 *e, int at)
+{
+    p->hold = hold_s(e); p->d = clampf(p->d * up(e[1], 5.f), .01f, 5.f); p->fdec = clampf(p->fdec * up(e[1], 2.5f), .015f, 2.f);
+    p->s = clampf(p->s + (float)e[2] * (1.f / 62.f), 0, 1.f); p->r = clampf(p->r * up(e[3], 5.f), .008f, 4.f); p->full = at > 0 || e[0] > 0 ? 1.f : .5f;
+}
+static const patch_t *fx_pt(int l)                  /* the noises have no key to let go of: decay, release and length all stretch or shorten them */
+{
+    static patch_t fp[4]; patch_t *p = &fp[l - 1]; const i8 *v = CUR.snd[l - 1], *e = CUR.env[l - 1]; if (l < 1 || !e[4]) return &FXP;
+    *p = FXP; p->a = clampf(p->a * up(v[4], 9.f), .001f, 1.2f); p->hold = hold_s(e); p->slow = clampf(up(v[5], 1.6f) * up(e[1], 2.f) * up(e[3], 2.f), .15f, 3.f);
+    if (e[2] < 0) { p->d = .25f * p->slow; p->s = clampf(1.f + (float)e[2] * (1.f / 62.f), 0, 1.f); } return p;
+}
+static const patch_t *pt(int l)                     /* the sound a layer plays: the factory one, or that with its eight knobs turned */
+{
+    const patch_t *b = fac(l); patch_t *p = &ep[l - 1]; const i8 *v = CUR.snd[l - 1], *e = CUR.env[l - 1]; int i, any = e[4]; float x;
+    for (i = 0; i < 8; i++) any |= v[i]; if (!any) return b;
+    *p = *b; p->trim = trim_of(b);
+    p->cut *= up(v[0], 3.2f); p->q = clampf(p->q * up(v[1], 2.6f), .55f, 14.f); if (v[1] > 0) p->level *= up(v[1], -.4f); p->fenv = clampf(p->fenv + (float)v[2] * .055f, -1.f, 5.f);
+    if (v[3] > 0) { p->wob = (float)v[3] * .032f; p->vib += (float)v[3] * .25f; } else if (v[3]) p->vib *= (float)(64 + v[3]) * (1.f / 64.f);
+    p->a = clampf(p->a * up(v[4], e[4] ? 9.f : 7.f), .001f, 1.2f); p->d = clampf(p->d * up(v[5], 2.6f), .02f, 4.f); p->r = clampf(p->r * up(v[5], 2.2f), .015f, 2.f); p->s = clampf(p->s + (float)v[5] * .008f, 0, 1.f); p->fdec = clampf(p->fdec * up(v[5], 1.6f), .02f, 2.f);
+    if (e[4]) env_in(p, e, v[4]);
+    x = (float)v[6] * (1.f / 64.f); if (v[6]) switch (p->type) {
+        case T_HARM: for (i = 1; i < 6; i++) p->h[i] = p->h[i] * up(v[6], .5f * (float)i) + (x > 0 ? x * .12f : 0); break;
+        case T_FM: p->h[1] *= up(v[6], 2.2f); p->h[4] *= up(v[6], 1.5f); break;
+        case T_SAW: p->h[3] = clampf(p->h[3] + x, 0, 1.f); p->h[1] *= up(v[6], 1.2f); break;
+        case T_VOX: p->h[0] *= up(v[6], .7f); p->h[1] *= up(v[6], .9f); break;
+        case T_ACID: case T_303: p->h[0] = clampf(p->h[0] + x, 0, 1.f); break;
+        case T_WT: p->h[1] = clampf(p->h[1] + x * .7f, 0, 1.f); break;
+        case T_PULSE: p->h[0] = clampf(p->h[0] + x * .35f, .04f, .5f); break; default: break; }
+    if (v[7]) { p->drive *= up(v[7], 3.f); p->level *= up(v[7], v[7] > 0 ? -1.3f : -2.4f); }
+    return p;
+}
+/* settings of single steps: how often it plays (what 0), how bright (1), a drum's pitch (2); for drums, what also says which */
+static int lk_get(int l, int s, int what) { int i; for (i = 0; i < 48; i++) if (CUR.lk[i].v && CUR.lk[i].s == s && CUR.lk[i].l == l && CUR.lk[i].what == what) return CUR.lk[i].v; return 0; }
+static void lk_set(int l, int s, int what, int v)
+{
+    int i, e = -1; for (i = 0; i < 48; i++) { if (CUR.lk[i].v && CUR.lk[i].s == s && CUR.lk[i].l == l && CUR.lk[i].what == what) { CUR.lk[i].v = (i8)v; if (!v) memset(&CUR.lk[i], 0, sizeof CUR.lk[i]); return; } if (!CUR.lk[i].v && e < 0) e = i; }
+    if (!v) return; if (e < 0) { say(MSG_FULLSTEPS, 0, 0); return; } CUR.lk[e].l = (u8)l; CUR.lk[e].s = (u8)s; CUR.lk[e].what = (u8)what; CUR.lk[e].v = (i8)v;
+}
+/* a layer's own volume, 0..63, sits in the spare bits of its patch byte, so loops saved before it existed read as LV0 */
+#define LV0 40
+static int level_of(int l) { return ((CUR.patch[l] >> 2) + LV0) & 63; }
+static void set_level_of(loop_t *q, int l, int v) { q->patch[l] = (u8)((q->patch[l] & 3) | (((v - LV0) & 63) << 2)); }
+static void set_level(int l, int v) { set_level_of(&CUR, l, v); }
+static float gain_of(int l) { float g = (float)level_of(l) * (1.f / LV0); return g * g; }
+static int rev_size(void) { return CUR.rsz ? CUR.rsz * 10 : 50; }
+static void keep_live(loop_t *l) { l->rsz = CUR.rsz; memcpy(l->oct, CUR.oct, 4); }      /* what belongs to the player and not to a loop */
+static void loop_in(const loop_t *l) { u8 z = CUR.rsz; i8 o[4]; memcpy(o, CUR.oct, 4); CUR = *l; CUR.rsz = z; memcpy(CUR.oct, o, 4); }
+static void knobs_from(loop_t *l, const u8 *k) { int i; for (i = 0; i < 4; i++) l->k0[i] = (u8)(k[i] + 1); }      /* where the knobs stood when the preset or clip was picked, plus one; 0 not known */
+static void has_echo(loop_t *l) { if (!l->ech) l->ech = (u8)(l->knob[3] + 1); }      /* saved when one knob did echo and reverb together */
+static float LEVEL[NL] = {1.f, 1.f, 1.4f, 1.2f, 1.2f};
+static void play_chord(int layer, int root, float vel, int gate, int tag)
+{
+    const style_t *y = &STYLE[who_of(&CUR, layer)]; int i, up = root < 0 ? -12 : root >= 21 ? 12 : 0, b = 53, tusk = who_of(&CUR, layer) == C_TUSK; const patch_t *p = pt(layer); use_key(layer);
+    if (layer == L_CHORD && !tusk && SHP(layer)) { const shape_t *h = who_of(&CUR, layer) == C_HUMPHREY && CUR.bank & 2 ? &LOW_STAB : &SHAPE[who_of(&CUR, layer)]; const u8 *q = newer(layer) && !second(layer) ? DUBBY : h->v; int m0 = K_ + semi(root) + 24; b = h->base; while (m0 < b) m0 += 12; while (m0 >= b + 12) m0 -= 12;
+        for (i = 0; i < h->nv; i++) { int m = m0 + semi(root + q[i]) - semi(root); if (!h->stack) { while (m >= b + 13) m -= 12; } note_on(layer, p, (float)(m + up), vel, gate, tag, 0); } return; }
+    for (i = 0; i < y->nv; i++) { int m = K_ + semi(root + y->voic[i]) + 24; while (m < b) m += 12; while (m >= b + 14 + (i == 4 ? 4 : 0)) m -= 12; if (i == 4 && m < b + 6) m += 12;
+        note_on(layer, p, (float)(m + up), vel * (i == 4 ? .7f : 1.f), gate, tag, 0); }
+    if (layer == L_CHORD && tusk && patch_of(layer) == 0) { int m = K_ + semi(root) + 24; while (m < 41) m += 12; while (m >= 53) m -= 12; note_on(layer, p, (float)(m + up), vel * .8f, gate, tag, 0); }
+}
+static int note_for(int layer, int deg)
+{
+    int b = basekey(layer), m = b + semi(deg);
+    if (layer == L_BASS) { while (m > 57) m -= 12; }
+    if (layer == L_LEAD && who_of(&CUR, layer) == C_SSSVEN && SHP(layer)) m -= 12;      /* dark */
+    return m;
+}
+static voice_t *slide_v[NL];                       /* the note that is about to slide */
+static int fx_as(int f, int x)
+{
+    if (acidic(L_CANDY)) return X_BURST;
+    if ((f == C_HUMPHREY || f == C_TOCO) && CUR.bank & 8) { if (x == X_ZAP || x == X_BLIP || x == X_RIMECHO) return X_RIMECHO; if (x == X_CHIRP) return X_HISS; }      /* tech house without the toys */
+    if (f == C_SSSVEN && CUR.bank & 8) { if (x == X_ZAP) return X_METAL; if (x == X_BLIP || x == X_RIMECHO) return X_RIMECHO; if (x == X_CHIRP) return X_HISS; }
+    static const u8 X[] = {X_ZAP, X_BLIP, X_RIMECHO, X_CHIRP}; int i; if (!f) return x; if (x == X_RISER) return STYLE[f].long_fx; if (x == X_REV) return STYLE[f].hit_fx;
+    for (i = 0; i < 4; i++) if (X[i] == x) return STYLE[f].fx[i]; return x;
+}
+static int hop(int layer, u32 st)                   /* the moves that shift a line by octaves */
+{
+    static const u8 H[8] = {0, 12, 0, 24, 12, 0, 12, 24}; if (layer != L_BASS && layer != L_LEAD) return 0;
+    if (CUR.face == C_SQUELCH) { if (move_on[M_SIG]) return H[st & 7]; if (st < low_to) return -12; } return 0;
+}
+static void fire_note(int layer, const ev_t *e, u32 st, float vmul)
+{
+    int gate = (int)(e->len * .25f * SR * 15.f / (float)CUR.bpm), root = chord_for(layer, st), dg;
+    float v = e->vel * (1.f / 127.f) * vmul;
+    if (e->fl & F_FX) { if (e->deg == X_CRASH) { drum_hit(D_CRASH, .7f); return; } { voice_t *o = note_on(layer, fx_pt(layer), acidic(layer) ? (float)(K_ + 36) : 84.f, v, 0, -1, fx_as(who_of(&CUR, layer), e->deg)); if (e->deg == X_REV && e->len == 1) o->t = .24f; } return; }      /* the short one starts half way up */
+    if (e->fl & F_CHORD) { if (e->fl & F_ABS) root = e->deg; else if (layer == L_CHORD && (st & 15) >= 14) root = chord_for(layer, st + 2); play_chord(layer, root, v, gate, -1); return; }
+    dg = e->deg;
+    if (!(e->fl & F_ABS)) { if (layer == L_BASS) { int r = root; if (r > 3) r -= 7; dg += r; } else if (e->fl & F_SNAP) dg = snap(dg, root); }
+    { const patch_t *p = pt(layer); float mi = (float)(note_for(layer, dg) + hop(layer, st)); voice_t *q = slide_v[layer]; int i; slide_v[layer] = 0; if (mi < 28.f) mi += 12.f;
+      if (IS303(p->type) && q && q->on && !q->rel && q->layer == layer && q->p == p) { q->tf = hz(mi); q->gate = gate; if (v > q->vel) q->vel = v; if (e->fl & F_SLIDE) slide_v[layer] = q; return; }
+      if (layer == L_BASS || IS303(p->type)) for (i = 0; i < NV; i++) if (vo[i].on && vo[i].layer == layer && (layer == L_BASS || vo[i].p == p)) { vo[i].rel = 1; vo[i].min = 0; }
+      q = note_on(layer, p, mi, v, gate, -1, 0); if (e->fl & F_SLIDE) slide_v[layer] = q; }
+}
+static void live_event(int type, int a, int b, int c)
+{
+    if (!playing || !rec_on || rec.ne >= NEV) return;
+    { evt_t *e = &rec.e[rec.ne]; e->at = phf + (float)(i32)(stepn & 15u); if (e->at < 0) e->at = 0; if (e->at > 15.99f) e->at = 15.99f; e->type = (u8)type; e->a = (u8)a; e->b = (u8)b; e->c = (u8)c; rec.ne++; }
+}
+static void kick(float v) { drum_hit(D_KICK, v); duck = 1.f; }
+static int note_kt;                                 /* semitones for the drum about to be hit */
+static float kbase[ND], kkf; static u16 kbent;
+static void hit(int d, float v) { if (d == D_KICK) kick(v); else drum_hit(d, v); }
+
+static void drum_step(int d, float v) { if (note_kt) { KT[d] = kbase[d] * ex2((float)note_kt * (1.f / 12.f)); if (d == D_KICK) KP[0] = kkf * ex2((float)note_kt * (1.f / 12.f)); kbent |= (u16)(1 << d); } else if (kbent >> d & 1) { KT[d] = kbase[d]; if (d == D_KICK) KP[0] = kkf; kbent &= (u16)~(1 << d); } note_kt = 0; hit(d, v); }
+static void set_ed(loop_t *l, int i, int ed, int full) { l->ed = (u8)((l->ed & ~(1 << i)) | (ed ? 1 << i : 0)); l->full[i] = (u8)full; }
+static u8 nlen;                                     /* how long the next bass is to be, 0 to leave it */
+#define BYHAND 32                                /* in own: the bass's length was set by the player */
+static void bass_len(int n) { if (!(CUR.own & BYHAND)) nlen = (u8)n; }
+static void push_hist(int l)
+{
+    const loop_t *q = pend[l] ? &nx : &CUR; hh_t h; memcpy(h.prog, pprog ? nx.prog : CUR.prog, 4); h.pump = q->pump; h.ed = q->ed >> l & 1; h.full = q->full[l]; h.sty = q->sty; h.bank = q->bank; h.len = CUR.len[l]; h.none = !(CUR.has[l] || pend[l]); if (!hjoin) hseq++;
+    if (l == L_DRUM) hist_push(l, &q->k, sizeof(kit_t), &h); else hist_push(l, &q->m[l - 1], sizeof(mel_t), &h);
+}
+static void bring_in(void)                          /* what waits, now */
+{
+    int l; for (l = 0; l < NL; l++) if (pend[l]) {
+        if (l == L_DRUM) CUR.k = nx.k; else CUR.m[l - 1] = nx.m[l - 1]; set_ed(&CUR, l, nx.ed >> l & 1, nx.full[l] > CUR.len[l] ? nx.full[l] : 0);
+        if (l == L_CHORD || l == L_LEAD) { int b = 1 << (l - 2); CUR.sty = (u8)((CUR.sty & ~b) | (nx.sty & b)); if (nx.sty & b && !(CUR.hand >> l & 1)) CUR.sty |= (u8)(1 << l); }
+        if (l == L_BASS && nx.pump != CUR.pump) pump_set(&CUR, nx.pump);
+        if (l && !(CUR.hand >> l & 1)) CUR.bank = (u8)((CUR.bank & ~(1 << (l - 1))) | (nx.bank & 1 << (l - 1))); if (l && !(CUR.hand >> l & 1)) CUR.sty = (u8)((CUR.sty & ~ACB(l)) | (nx.sty & ACB(l)));
+        if (!l) CUR.bank = (u8)((CUR.bank & ~DRB) | (nx.bank & DRB));
+        if (l == L_BASS && nlen) { CUR.len[1] = nlen; CUR.own |= 2; nlen = 0; }
+        if (!CUR.has[l]) { CUR.mute[l] = 0; } CUR.has[l] = 1; pend[l] = 0; if (l) layer_off(l); }
+    if (pprog) { memcpy(CUR.prog, nx.prog, 4); pprog = 0; } pend_any = 0;
+}
+static void moves_off(void) { memset(move_on, 0, sizeof move_on); memset(move_want, 0, sizeof move_want); memset(mine, 0, sizeof mine); st_mode = 0; }
+static void unclip(void) { int i; clip_play = clip_next = -1; for (i = 0; i < NM; i++) if (move_on[i] && !mine[i]) { if (i == M_DROP) move_on[i] = 0; else do_move(i, 0); } }
+static void touch(int kind); static void un_clear(void); static i32 ukind;
+static int side(void) { return CUR.face == C_SSSVEN && S.groove ? 1 + (S.groove > 4) : CUR.has[L_DRUM] ? 1 + backbeat(&CUR.k) : 1; }      /* which techno: 1 minimal, 2 driving. From BLANK there is no snare until the player adds one */
+static void new_loop(int l, int kind)               /* 0 a small variation, 1 a fresh idea, -1 the one before */
+{
+    if (clip_play >= 0) unclip();
+    if (kind >= 0) touch(1000 + (int)now_ms_f); else ukind = -1;
+    if (kind < 0) {
+        if (!hn[l]) { say(MSG_UNDO, 2, 0); return; }
+        { hh_t h; hist_pop(l, l ? (void *)&nx.m[l - 1] : (void *)&nx.k, l ? sizeof(mel_t) : sizeof(kit_t), &h);
+          if (h.none) { touch(1003); ukind = -1; CUR.has[l] = pend[l] = 0; set_ed(&CUR, l, 0, 0); if (l) layer_off(l); if (l == L_CHORD) pprog = 0; if (l == L_BASS) nlen = 0; for (pend_any = 0, l = 0; l < NL; l++) pend_any |= pend[l]; return; }      /* it was not there: it goes again */
+          set_ed(&nx, l, h.ed, h.full);
+          if (l == L_DRUM) nx.bank = (u8)((nx.bank & ~DRB) | (h.bank & DRB)); else { nx.sty = h.sty; nx.bank = (u8)((nx.bank & ~(1 << (l - 1))) | (h.bank & 1 << (l - 1))); }
+          if (l == L_BASS) { bass_len(h.len); nx.pump = h.pump; } if (l == L_CHORD) { memcpy(nx.prog, h.prog, 4); pprog = 1; } }
+        say(MSG_BACK, l, 0);
+    } else {
+        int fresh = kind == 1 || !(CUR.has[l] || pend[l]);
+        if (!hjoin) push_hist(l);
+        int f = who_of(&CUR, l); mood = S.groove ? 1 + (S.groove > 4) : 0; if (fresh && chance(35)) mood = 0; if (f == C_SSSVEN) mood = side();
+        if (!l) nx.bank = (u8)(fresh ? nx.bank | DRB : pend[0] ? nx.bank : (nx.bank & ~DRB) | (CUR.bank & DRB)); else nx.bank = (u8)(fresh ? nx.bank | 1 << (l - 1) : pend[l] ? nx.bank : (nx.bank & ~(1 << (l - 1))) | (CUR.bank & 1 << (l - 1)));
+        if (fresh) { set_ed(&nx, l, 0, 0); if (l == L_CHORD || l == L_LEAD) nx.sty |= (u8)(1 << (l - 2)); } else if (!pend[l]) { set_ed(&nx, l, CUR.ed >> l & 1, CUR.full[l]); if (l == L_CHORD || l == L_LEAD) nx.sty = (u8)((nx.sty & ~(1 << (l - 2))) | (CUR.sty & 1 << (l - 2))); }
+        if (l) { if (fresh) nx.sty |= (u8)ACB(l); else if (!pend[l]) nx.sty = (u8)((nx.sty & ~ACB(l)) | (CUR.sty & ACB(l))); }
+        if (l == L_DRUM) { if (!pend[l]) nx.k = CUR.k; if (fresh) { if (f) gen_drums_as(&nx.k, f); else gen_drums(&nx.k); } else if (f) vary_drums_as(&nx.k, f); else vary_drums(&nx.k); }
+        else { mel_t *m = &nx.m[l - 1]; if (!pend[l]) { *m = CUR.m[l - 1]; if (l == L_BASS) nx.pump = CUR.pump; } if (fresh && l == L_BASS) nx.pump = 0;
+            if (!fresh) { vary_mel(l, m, f); if (l == L_CHORD && chance(35)) { if (!pprog) memcpy(nx.prog, CUR.prog, 4); nx.prog[1 + ri(3)] = (u8)ri(7); pprog = 1; } }
+            else if (f) { gen_mel_as(l, m, nx.prog, f); if (l == L_CHORD) pprog = 1; }
+            else if (l == L_BASS) unfold(m, BASS[ri(N(BASS))], L_BASS, 0, 92); else if (l == L_CHORD) { gen_chords(m); { const i8 *z = PRN[ri(8)]; for (int k = 0; k < 4; k++) nx.prog[k] = (u8)z[k]; } pprog = 1; } else if (l == L_LEAD) gen_lead(m); else gen_candy(m);
+            settle(m, RIFF_EN); if (fresh && l == L_BASS) { bass_len(chance(25) ? 8 : 16); if (chance(25)) { nx.pump = (u8)(1 + ri(2)); pump_line(m, nx.pump); bass_len(4); } } }
+        if (CUR.has[l]) say(fresh ? MSG_NEW : MSG_VARY, l, 0);
+    }
+    pend[l] = 1; pend_any = 1; if (!playing) bring_in();
+}
+#define GR GRV[CUR.face]
+/* the riffs of whoever plays a layer, one to a white key: hold the layer's button and tap. On the bass the first two are always the same */
+static const char *riff_at(int l, int i, int *n)
+{
+    int f = who_of(&CUR, l), extra = l == L_BASS ? 2 : 0; const style_t *y = &STYLE[f]; const pl_t *p = l == L_BASS ? &y->bass : l == L_CHORD ? &y->chord : l == L_LEAD ? &y->lead : &y->chop;
+    const char *const *t = f ? p->s : l == L_BASS ? BASS : l == L_CHORD ? CHORDS : l == L_LEAD ? LEADS : CHOPS; int c = f ? p->n : l == L_BASS ? N(BASS) : l == L_CHORD ? N(CHORDS) : l == L_LEAD ? N(LEADS) : N(CHOPS);
+    if (f == C_SSSVEN) { c /= 2; if (side() == 2) t += c; } *n = c + extra; if (*n > 16) *n = 16; if (i < 0 || i >= *n) return 0; return i < extra ? PUMPS[i] : t[i - extra];
+}
+static void riff_pick(int l, int i)
+{
+    int n; const char *p = riff_at(l, i, &n); if (!p) return; touch(110 + l); if (clip_play >= 0) unclip(); if (!pend[l]) push_hist(l); set_ed(&nx, l, 0, 0); if (l == L_CHORD || l == L_LEAD) nx.sty |= (u8)(1 << (l - 2));
+    if (l == L_BASS && i < 2) pump_line(&nx.m[0], i + 1); else { memset(&nx.m[l - 1], 0, sizeof(mel_t)); line(&nx.m[l - 1], p, 0, NS, 0, l == L_CHORD ? F_CHORD : l == L_BASS ? 0 : l == L_LEAD ? LEAD_FL(who_of(&CUR, l)) : F_SNAP, l == L_BASS ? 92 : l == L_CHORD ? 88 : 84); if (l == L_LEAD) feel(&nx.m[2]); if (l == L_BASS && i > 1) { int w = who_of(&CUR, l); if (w == C_HUMPHREY || w == C_SSSVEN || w == C_TOCO) roll(&nx.m[0]); } if (who_of(&CUR, l) == C_SQUELCH) acid(&nx.m[l - 1], l); }
+    if (l) { nx.bank |= (u8)(1 << (l - 1)); nx.sty |= (u8)ACB(l); }
+    if (l == L_BASS) { bass_len(i < 2 ? 4 : 16); nx.pump = (u8)(i < 2 ? i + 1 : 0); }
+    S.sel = (u8)l; pend[l] = 1; pend_any = 1; say(MSG_RIFF, l, i); if (!playing) { bring_in(); taste(l); }
+}
+#define SNARES (1 << D_CLAP | 1 << D_SNARE)
+static void snare_key(void)                          /* hold DRUMS and tap the first white key: the snare (or clap) on or off */
+{
+    int f = who_of(&CUR, 0), any = snare_in(&CUR.k); if (!CUR.has[0]) return; touch(115); if (clip_play >= 0) unclip();
+    if (any && !(CUR.dmute & SNARES)) { CUR.dmute |= SNARES; say(MSG_SNARE, 0, 0); return; }
+    if (!any) lane(&CUR.k, f == C_SSSVEN ? D_SNARE : D_CLAP, "....9.......9...", 0, NS); CUR.dmute &= (u16)~SNARES; say(MSG_SNARE, 1, 0);
+}
+static loop_t gl; static u8 gl_wait; static void load_groove(int g);
+static void load_groove(int g)
+{
+    int f = face_next >= 0 ? face_next : CUR.face; const groove_t *q = &GRV[f][g]; u32 keep = rs; int i;
+    if (clip_play >= 0 || clip_next >= 0) unclip();
+    touch(80);
+    memset(&gl, 0, sizeof gl); rs = q->seed * 2654435761u + 77u; for (i = 0; i < 6; i++) rnd();
+    memcpy(gl.patch, q->patch, 5); memcpy(gl.len, q->len, 5); memcpy(gl.knob, q->knob, 4); knobs_from(&gl, q->knob); gl.sty = 255; gl.bank = 127; gl.own = f == C_LEROY && (g == 1 || g == 3) ? 0 : 2; gl.len[1] = BLEN[f][g]; if (g && (f == C_SSSVEN || f == C_HUMPHREY)) { set_level_of(&gl, L_CHORD, 36); set_level_of(&gl, L_LEAD, 34); } has_echo(&gl); keep_live(&gl);
+    face_next = -1; glide_n = 0; gl.face = (u8)f; for (i = 0; i < NL; i++) who_set(&gl, i, f); mood = g ? 1 + (g > 4) : 0;
+    gl.bpm = S.bpmset ? CUR.bpm : q->bpm; gl.key = S.keyset ? CUR.key : q->key; gl.maj = S.keyset ? CUR.maj : q->maj;
+    gen_prog(gl.prog); if (f) { const i8 *p = (f == C_SSSVEN && mood == 2 ? PRD : PRX[f])[ri(8)]; for (i = 0; i < 4; i++) gl.prog[i] = (u8)p[i]; }
+    if (g && f) { gen_drums_as(&gl.k, f); for (i = 1; i < NL; i++) gen_mel_as(i, &gl.m[i - 1], gl.prog, f); settle_all(&gl); memset(gl.has, 1, NL); { static const u8 PG[NC][2] = {{0, 0}, {8, 2}, {1, 2}, {1, 1}, {3, 1}, {4, 1}, {4, 2}}; if (g == PG[f][0] || (f == C_SSSVEN && g == 8)) { gl.pump = g == 8 ? 2 : PG[f][1]; gl.len[1] = 4; pump_line(&gl.m[0], gl.pump); pump_sound(&gl); } } }      /* one preset each has it: Encore, Pool Rules, Concrete, Slip Road, Gold Lame, Hot Pavement; and Power Cut */
+    else if (g) { gen_drums(&gl.k); gen_bass(&gl.m[0]); gen_chords(&gl.m[1]); gen_lead(&gl.m[2]); gen_candy(&gl.m[3]); settle_all(&gl); memset(gl.has, 1, NL); }
+    rs = keep ^ rnd(); if (!rs) rs = 1; S.groove = (u8)g; memset(pend, 0, sizeof pend); pend_any = pprog = 0; hist_clear();
+    if (playing) gl_wait = 1; else { keep_live(&gl); CUR = gl; }
+    say(MSG_GROOVE, g, 0);
+}
+/* Another animal takes over. The notes, chords, key, lengths and mutes stay; the sounds, the drums and the speed become
+ * theirs. What each one had is put by, so turning back gives exactly the loop there was. */
+typedef struct { u8 there, groove, patch[NL], hand, ed, full, bank, sty; u16 who, bpm; } stash_t;
+static stash_t stash[NC];
+static void own_hits(kit_t *to, const kit_t *from) { int d, i; for (d = 0; d < ND; d++) for (i = 0; i < NS; i++) if (from->v[d][i] & 128) { to->v[d][i] = from->v[d][i]; to->th[d][i] = 0; } }      /* drums somebody played (128) go along */
+static kit_t kt;
+static int has_hits(const kit_t *k) { int d, i; for (d = 0; d < ND; d++) for (i = 0; i < NS; i++) if (k->v[d][i] & 128) return 1; return 0; }
+/* Chords and leads change with the animal that plays them: its rhythm, its shapes and how long it holds; the key, the chords'
+ * order and the outline of the tune stay. The riff everything came from is put by, so turning back gives exactly that again. */
+typedef struct { mel_t m; u32 made; u8 who, sty, bank; } home_t;
+static home_t home[2];
+static int by_hand(int l);
+static u32 mark(const mel_t *m) { const u8 *p = (const u8 *)m; u32 h = 2166136261u, i; for (i = 0; i < sizeof *m; i++) h = (h ^ p[i]) * 16777619u; return h; }
+static int tune_at(const mel_t *m, int s) { int k, b = s & 32; for (k = s; k >= b; k--) if (m->e[k][0].vel && !(m->e[k][0].fl & F_FX)) return m->e[k][0].deg; for (k = s; k < b + 32; k++) if (m->e[k][0].vel && !(m->e[k][0].fl & F_FX)) return m->e[k][0].deg; return -99; }
+static void restyle(int l, int was, int bank0)      /* bank0: the sets of sounds before the switch */
+{
+    home_t *h = &home[l - 2]; mel_t *m = &CUR.m[l - 1]; int f = who_of(&CUR, l), bits = 5 << (l - 2) | ACB(l), i, d; u32 keep = rs; if (f == was || !CUR.has[l]) return;
+    if (h->made != mark(m)) { h->m = *m; h->who = (u8)was; h->sty = CUR.sty; h->bank = bank0; }
+    CUR.sty |= (u8)bits; if (by_hand(l)) { h->made = 0; return; }      /* what somebody wrote stays as written */
+    if (f == h->who) { *m = h->m; CUR.sty = (u8)((CUR.sty & ~bits) | (h->sty & bits)); CUR.bank = (u8)((CUR.bank & ~(1 << (l - 1))) | (h->bank & 1 << (l - 1))); }
+    else { rs = (mark(&h->m) ^ (u32)(f + 1) * 2654435761u) | 1; for (i = 0; i < 4; i++) rnd(); mood = f == C_SSSVEN ? side() : 0;
+        if (l == L_CHORD) { if (f) { const style_t *y = &STYLE[f]; if (y->half && !mood) mood = 1 + ri(2); unfold(m, pick(&y->chord, y->half), L_CHORD, F_CHORD, 88); } else gen_chords(m); }
+        else { if (f) gen_mel_as(l, m, 0, f); else gen_lead(m);
+            for (i = 0; i < NS; i++) if (m->e[i][0].vel) { d = f == C_SSSVEN ? tune_at(&h->m, (i & 32) + (m->e[i][0].deg ? 8 : 0)) : tune_at(&h->m, i); if (d > -99) m->e[i][0].deg = (i8)d; } }
+        settle(m, RIFF_EN); rs = keep; }
+    h->made = mark(m);
+}
+static void go_face(int f)
+{
+    int l, any = 0, bk = CUR.bank, was = CUR.face, wc = who_of(&CUR, L_CHORD), wl = who_of(&CUR, L_LEAD); stash_t *o = &stash[was], *q = &stash[f]; const style_t *y = &STYLE[f]; face_next = -1; if (f == was) return;
+    for (l = 0; l < NL; l++) any |= CUR.has[l]; 
+    if (!any) { CUR.face = (u8)f; load_groove(0); if (gl_wait) { keep_live(&gl); CUR = gl; gl_wait = 0; } return; }
+    if (clip_play >= 0) unclip();
+    touch(81); ukind = -1; o->ed = CUR.ed & 1; o->full = CUR.full[0]; o->bank = CUR.bank; o->sty = CUR.sty; o->there = (u8)kit_put(was, &CUR.k); o->groove = S.groove; memcpy(o->patch, CUR.patch, NL); o->hand = CUR.hand; o->who = CUR.who; o->bpm = CUR.bpm;
+    for (l = 0; l < NL; l++) if (!(CUR.hand >> l & 1)) { who_set(&CUR, l, q->there ? q->who >> (l * 3) & 7 : f); CUR.patch[l] = (u8)((CUR.patch[l] & 0xFC) | (q->there ? q->patch[l] & 3 : 0)); if (!l) CUR.bank = (u8)((CUR.bank & ~DRB) | (q->there ? q->bank & DRB : DRB)); if (l) CUR.bank = (u8)((CUR.bank & ~(1 << (l - 1))) | (q->there ? q->bank & 1 << (l - 1) : 1 << (l - 1))); if (l && (l == L_BASS || l == L_CANDY || !CUR.has[l])) CUR.sty = (u8)((CUR.sty & ~ACB(l)) | (q->there ? q->sty & ACB(l) : ACB(l))); if (l) layer_off(l); }
+    if (CUR.has[L_DRUM]) { if (q->there && kit_get(f, &kt)) {} else { mood = 0; if (f) gen_drums_as(&kt, f); else gen_drums(&kt); } own_hits(&kt, &CUR.k); CUR.k = kt; set_ed(&CUR, 0, (q->there && q->ed) || has_hits(&kt), q->there ? q->full : 0); }
+    if (CUR.pump && !(CUR.hand & 2)) pump_sound(&CUR);
+    CUR.face = (u8)f; S.groove = q->there ? q->groove : 0; hist_none(L_DRUM); restyle(L_CHORD, wc, bk); restyle(L_LEAD, wl, bk);
+    if (!S.bpmset) { int b = q->there ? q->bpm : CUR.bpm < y->lo ? y->lo : CUR.bpm > y->hi ? y->hi : CUR.bpm; if (playing) { bpm_to = b; glide_n = b == CUR.bpm ? 0 : 16; } else CUR.bpm = (u16)b; }
+}
+static void who_plays(int l, int n)                 /* one layer to another animal: a mash-up */
+{
+    int was = who_of(&CUR, l), f = (was + (n > 0 ? 1 : NC - 1)) % NC; if (!CUR.has[l] && !pend[l]) return; touch(30 + l); if (l) { memset(CUR.snd[l - 1], 0, 8); memset(CUR.env[l - 1], 0, 5); }
+    who_set(&CUR, l, f); CUR.patch[l] &= 0xFC; CUR.hand |= (u8)(1 << l); { int bk = CUR.bank; if (l) CUR.bank |= (u8)(1 << (l - 1)); else CUR.bank |= DRB; if (l == L_CHORD || l == L_LEAD) restyle(l, was, bk); else if (l) CUR.sty |= (u8)ACB(l); } if (l) layer_off(l);
+    else { mood = 0; if (!pend[0]) nx.k = CUR.k; kt = nx.k; if (f) gen_drums_as(&nx.k, f); else gen_drums(&nx.k); own_hits(&nx.k, &kt); set_ed(&nx, 0, has_hits(&nx.k), 0); pend[0] = pend_any = 1; if (!playing) bring_in(); }
+    say(MSG_WHO, l, f);
+}
+static void start(void)
+{
+    int l, any = 0; for (l = 0; l < NL; l++) any |= CUR.has[l] | pend[l];
+    if (!any) { new_loop(L_DRUM, 1); S.sel = L_DRUM; }
+    solo_to = low_to = 0; hush = 0;
+    phf = 0; stepn = 0; playing = 1; everplayed = 1; rec_on = 0; live_n = 0; building = 0; buildp = 0; drop_wait = 0; moves_off(); live_gen++; clip_start = 0;
+    if (pend_any) bring_in();
+}
+static void stop(void) { playing = 0; hush = 0; if (glide_n) { CUR.bpm = (u16)bpm_to; glide_n = 0; } if (face_next >= 0 && !gl_wait) go_face(face_next); all_off(); rec_on = 0; building = 0; buildp = 0; moves_off(); offer = npn > 0; if (page == P_KEEP) page = P_MAIN; if (gl_wait) { keep_live(&gl); CUR = gl; gl_wait = 0; } if (pend_any) bring_in(); if (clip_next >= 0) { if (pn_clip == clip_next && !pn_bar) { loop_in(&pb[pbi ^ 1].l); knobs_from(&CUR, CUR.knob); } clip_next = -1; } clip_play = -1; }
+
+static void knobs_back(int which)                   /* bit per knob: ENERGY, TONE, BOUNCE, REVERB */
+{
+    int i, v; for (i = 0; i < 4; i++) if (which >> i & 1) { v = CUR.k0[i] ? CUR.k0[i] - 1 : GRV[CUR.face][S.groove].knob[i]; if (v != CUR.knob[i]) { CUR.knob[i] = (u8)v; live_event(V_KNOB, i, v, 0); } }
+}
+static void land(void)                              /* the first beat after a build: everyone has their own */
+{
+    int f = CUR.face; use_key(0); drum_hit(D_CRASH, f == C_SSSVEN ? .45f : 1.f); hush = 0;
+    if (f == C_LEROY) { int i; for (i = 0; i < 4; i++) note_on(L_CHORD, &PATCH[C_LEROY][1][0], (float)(CUR.key + 48 + (CUR.key < 5 ? 12 : 0) + semi(chord_at(stepn) + i * 2 + (i == 3))), 1.f, (int)(SR * .5f), -1, 0); note_on(L_CANDY, &FXP, 60, .8f, 0, -1, X_DROP); }
+    else if (f == C_STRETCH) solo_to = stepn + 4;
+    else if (f == C_TOCO) { int i; for (i = 0; i < 4; i++) note_on(L_CHORD, &PATCH[C_TOCO][1][1], (float)(CUR.key + 48 + (CUR.key < 5 ? 12 : 0) + semi(chord_at(stepn) + i * 2 + (i == 3))), 1.f, (int)(SR * .3f), -1, 0); drum_hit(D_TOM, 1.f); note_on(L_CANDY, &FXP, 60, .9f, 0, -1, X_DROP); }
+    else if (f == C_SSSVEN) { layer_off(L_CANDY); lpc = 18000.f; }
+    else if (f == C_SQUELCH) { low_to = stepn + 16; note_on(L_CANDY, &FXP, 60, .9f, 0, -1, X_BURST); note_on(L_CANDY, &FXP, 60, .8f, 0, -1, X_DROP); }
+    else note_on(L_CANDY, &FXP, 60, 1.f, 0, -1, X_DROP);
+}
+static int steel(const loop_t *l) { return l->bank & 16 && who_of(l, 0) == C_SSSVEN && l->patch[0] & 2; }      /* one of techno's two extra kits */
+static void kit_sync(void)                          /* work the drum kit out again when anything about it changed */
+{
+    static u32 sum = 1; const u8 *p = (const u8 *)CUR.ktw; u32 h = 2166136261u; int i, k = steel(&CUR) ? NC * 2 + (CUR.patch[0] & 1) : who_of(&CUR, 0) * 2 + (CUR.patch[0] & 1), st = CUR.bank >> 4 & 3;
+    for (i = 0; i < ND * 4 + ND; i++) h = (h ^ p[i]) * 16777619u; h = (h ^ (u32)st) * 16777619u; if (k == kit_now && h == sum) return;
+    kit_now = (u8)k; sum = h; kit_set(k, CUR.ksw, CUR.ktw, st); memcpy(kbase, KT, sizeof kbase); kkf = KP[0]; kbent = 0;
+}
+static void snapshot(bar_t *b) { int i; b->l = CUR; b->ne = 0; b->moves = 0; for (i = 0; i < NM; i++) if (move_on[i]) b->moves |= (u16)(1 << i); }
+static void take_bar(bar_t *b) { int i; loop_in(&b->l); for (i = 0; i < NM; i++) if ((b->moves >> i & 1) != move_on[i] && i != M_DROP && !mine[i]) do_move(i, b->moves >> i & 1); clip_ev = 0; }
+static u8 clip_k[4];                             /* where the knobs stood at the start of the clip */
+static void bar_line(void)
+{
+    int i;
+    if (rec_on && !rdone) { rbi ^= 1; rdone = 1; }
+    if (clip_next >= 0 || clip_play >= 0) {      /* not ready (it has had a whole bar, or was only just asked for): what plays, plays on */
+        int nx_ = clip_next >= 0, c = nx_ ? clip_next : clip_play, r = pn_clip == c && pn_bar == (nx_ ? 0 : (clip_bar + 1) % shelf[c].bars);
+        if (r) { if (nx_) { clip_next = -1; layer_off(L_BASS); layer_off(L_CHORD); } clip_play = c; clip_bar = pn_bar; pbi ^= 1; pn_clip = -1; }
+        if (r || clip_play >= 0) { take_bar(&pb[pbi]); if (r && !clip_bar) memcpy(clip_k, CUR.knob, 4); knobs_from(&CUR, clip_k); if (!shelf[c].perf && r) clip_play = -1; } }
+    if (gl_wait) { keep_live(&gl); CUR = gl; gl_wait = 0; layer_off(L_BASS); layer_off(L_CHORD); layer_off(L_LEAD); }
+    if (pend_any) bring_in();
+    if (face_next >= 0) go_face(face_next);
+    if (drop_wait) { if (drop_wait == 2) if (drop_reset || (drop_down && now_ms_f - drop_t >= HOLD_MS)) { knobs_back(10); drop_down = drop_reset = 0; } drop_wait = 0; if (building) land(); else drum_hit(D_CRASH, .6f); building = 0; buildp = 0; move_on[M_BUILD] = 0; move_on[M_DROP] = 0; for (i = 0; i < NM; i++) if (mine[i]) { mine[i] = move_want[i] = 0; do_move(i, 0); } for (i = 0; i < NL; i++) if (CUR.has[i]) CUR.mute[i] = 0; }
+    snapshot(&rec); rec_on = 1;
+}
+static void merge(void)                              /* what was played joins the loop */
+{
+    int l = plast_layer, i, j; u32 b0 = pn[0].at / 16u * 16u, end = pn[npn - 1].at + 1; int bars = (int)((end - b0 + 15u) / 16u), nl;
+    if (l < 0 || !npn) return;
+    bars = bars > 2 ? 4 : bars < 1 ? 1 : bars; nl = bars * 16;
+    if (clip_play >= 0) unclip();
+    touch(90); ukind = -1; push_hist(l); if (pend[l]) { if (l) CUR.m[l - 1] = nx.m[l - 1]; else CUR.k = nx.k; pend[l] = 0; CUR.has[l] = 1; }
+    if (!CUR.has[l]) { if (l) memset(&CUR.m[l - 1], 0, sizeof(mel_t)); else memset(&CUR.k, 0, sizeof(kit_t)); CUR.has[l] = 1; CUR.mute[l] = 0; CUR.len[l] = (u8)nl; }
+    { int o = CUR.len[l], h = CUR.full[l] > nl ? CUR.full[l] : nl; if (nl > o) CUR.len[l] = (u8)nl; set_ed(&CUR, l, 1, h > o ? h : o); for (i = o; i < nl; i++) { if (l) memcpy(CUR.m[l - 1].e[i], CUR.m[l - 1].e[i % o], sizeof(ev_t) * NP); else for (j = 0; j < ND; j++) { CUR.k.v[j][i] = CUR.k.v[j][i % o]; CUR.k.th[j][i] = CUR.k.th[j][i % o]; } } o = CUR.len[l];
+      for (i = 0; i < npn; i++) { int s = (int)(pn[i].at % (u32)o);
+        if (!l) { CUR.k.v[(int)pn[i].deg][s] = (u8)(pn[i].vel | 128); CUR.k.th[(int)pn[i].deg][s] = 0; CUR.dmute &= (u16)~(1 << pn[i].deg); }
+        else { mel_t *m = &CUR.m[l - 1]; int fl = F_ABS | (l == L_CHORD ? F_CHORD : 0), q = pn[i].len ? pn[i].len : 3;
+            if (l == L_BASS || l == L_LEAD) { for (j = 0; j < q; j += 4) memset(m->e[(s + j / 4) % o], 0, sizeof m->e[0]); for (j = 1; j < 12 && j <= s; j++) { ev_t *p = &m->e[s - j][0]; if (p->vel && p->len > j * 4) p->len = (u8)(j * 4 - 1); } }
+            else for (j = 0; j < NP; j++) if (m->e[s][j].vel && m->e[s][j].deg == pn[i].deg && m->e[s][j].fl == fl) m->e[s][j].vel = 0;
+            put(m, s, pn[i].deg, pn[i].vel, q, fl, 0); } }
+      }
+    offer = 0; npn = 0; say(MSG_ADDED, l, 0);
+}
+
+/* the white keys */
+static int shifted(int l, int i) { return l ? i + (l == L_CHORD ? 21 : 7) * CUR.oct[l - 1] : i; }      /* chords fold into one octave whatever their root, so theirs moves by 21, see play_chord */
+static void sound_key(int i, float vel)
+{
+    int l = S.sel, tag = 100 + i;
+    if (l == L_DRUM) hit(i, vel); else if (l == L_CHORD) play_chord(l, shifted(l, i), vel, 0, tag);
+    else { if (l == L_BASS || l == L_LEAD) { int k; for (k = 0; k < 16; k++) if (k != i) note_off(100 + k); if (l == L_BASS) layer_off(l); }
+        note_on(l, pt(l), (float)(l == L_BASS ? basekey(l) + semi(shifted(l, i)) : note_for(l, shifted(l, i))), vel, 0, tag, 0); }
+    ks[i].sound = 1;
+}
+static void phrase(int i, u32 st, float vel)
+{
+    int l = S.sel; if (!playing) return;
+    if (offer || l != plast_layer || npn >= NPN) { npn = 0; offer = 0; }
+    plast_layer = l; while (npn && st / 16u - pn[0].at / 16u >= 4u) { int k; for (k = 1; k < npn; k++) pn[k - 1] = pn[k]; npn--; for (k = 0; k < 16; k++) ks[k].pi--; }
+    pn[npn].at = st; pn[npn].deg = (i8)shifted(l, i); pn[npn].vel = (u8)(vel * 127.f); pn[npn].len = 3; ks[i].pi = npn++; plast_end = st;
+    live_event(V_NOTE, l, shifted(l, i), 4); ks[i].ri = rec.ne - 1;
+}
+static int ks_down(void) { int i; for (i = 0; i < 16; i++) if (ks[i].down) return i; return -1; }
+static int memcmp4(const u8 *a, const u8 *b) { int i; for (i = 0; i < 4; i++) if (a[i] != b[i]) return 1; return 0; }
+#include "edit.h"
+#include "own.h"
+static int shelf_at(int f, int pos) { int i; for (i = 0; i < NCLIP; i++) if (shelf[i].used && shelf[i].face == f && shelf[i].pos == pos) return i; return -1; }      /* which clip is at a place on a shelf */
+static int shelf_room(int f) { int p; for (p = 0; p < 16; p++) if (shelf_at(f, p) < 0) return p; return -1; }
+void hp_key(int i, int down)
+{
+    kst_t *k; if (i < 0 || i > 15) return; k = &ks[i]; edit_fit();
+    if (down) {
+        if (page != P_KEEP && page != P_SHELF) { int l; if (held[0]) { used_hold[0] = 1; if (!i) snare_key(); return; } for (l = 1; l < NL; l++) if (held[l]) { used_hold[l] = 1; riff_pick(l, i); return; } }
+        if (page == P_KEEP) { if (i < kept_n) keep_pick = (u8)(i + 1); keep_t = now_ms_f; return; }
+        if (page == P_SHELF) {
+            int q = shelf_at(shelf_face, i);
+            if (store_waiting) { int p = i, wf = ((ch_t *)waitb)->face; if (q < 0) return; if (shelf_face != wf) { if ((p = shelf_room(wf)) < 0) return; }
+                if (clip_play == q || clip_next == q) unclip(); put_pos = (u8)p; put_say = (u8)i; put_req = (u8)(q + 1); store_waiting = 0; page = P_MAIN; return; }
+            if ((i = q) >= 0) { face_next = -1; memset(pend, 0, sizeof pend); pend_any = 0; gl_wait = 0; { int l; hseq++; hjoin = 1; for (l = 0; l < NL; l++) if (CUR.has[l]) push_hist(l); hjoin = 0; } clip_next = i; if (!playing) clip_start = 1; }
+            return; }
+        k->down = 1; k->hold = 0; k->pi = -1; k->ri = -1; key_t[i] = now_ms_f;
+        if (page == P_EDIT && (epage == EP_STEPS || epage == EP_CHORDS)) { k->queued = 0; k->sound = 0; edit_key(i, 1); return; }
+        if (S.sel == L_DRUM && page == P_MAIN) say(MSG_DRUM, i, 2);
+        if (page == P_EDIT && epage == EP_KIT) { edrum = (u8)i; memset(eacc, 0, sizeof eacc); }
+        if (!playing) { sound_key(i, .82f); return; }
+        { u32 s = stepn ? stepn - 1 : 0; float a = ev_at(s & 15u), b = ev_at((s & 15u) + 1), f = (phf + (float)(i32)(stepn - s) - (a - (float)(i32)(s & 15u))) / (b - a);
+          if (f < .334f) { k->step = s; k->queued = 0; sound_key(i, .82f); phrase(i, s, .82f); } else { k->queued = 1; k->step = s + 1; } }
+    } else { if (!k->down) return; k->down = 0; if (page == P_EDIT && epage == EP_STEPS) { k->queued = 0; edit_key(i, 0); return; } if (!k->queued) { if (k->sound) note_off(100 + i); k->sound = 0;
+            if (k->pi >= 0 && k->pi < npn && playing) { int q = (int)((phf + (float)(i32)(stepn - pn[k->pi].at)) * 4.f + .9f); q = q < 3 ? 3 : q > 64 ? 64 : q; pn[k->pi].len = (u8)q; plast_end = stepn; if (k->ri >= 0 && k->ri < rec.ne && rec.e[k->ri].type == V_NOTE) rec.e[k->ri].c = (u8)q; } } }
+}
+static void run_queued(u32 s)
+{
+    int i; for (i = 0; i < 16; i++) if (ks[i].queued && ks[i].step <= s) { ks[i].queued = 0; sound_key(i, .82f); phrase(i, s, .82f); if (!ks[i].down) { int k; for (k = 0; k < NV; k++) if (vo[k].on && vo[k].tag == 100 + i && !vo[k].gate) vo[k].gate = (int)(SR * 12.f / (float)CUR.bpm); } }
+}
+
+/* moves */
+#define RL 24576                                 /* two steps at 60 BPM, or a tape stop's 4.5 steps at 124 */
+static short RG[2][RL] POOL; static u32 rw;     /* rw: samples since the move began */
+#define RGQ 10000.f
+/* half speed goes in at half the rate, so two beats of it fit; tape_p and lag count in those */
+static float lag, hs_l, hs_r;
+static float step_samples(void) { return SR * 15.f / (float)CUR.bpm; }
+static void do_move(int m, int on)
+{
+    if (on == move_on[m] && m != M_DROP) return;
+    if (m == M_DROP) { if (on) { drop_wait = 1; move_on[m] = 1; live_event(V_MOVE, m, 1, 0); } return; }
+    if (m == M_BUILD) { if (!on) { building = 0; buildp = 0; move_on[m] = 0; return; } building = 1; buildp = 0; move_on[m] = 1; live_event(V_MOVE, m, 1, 0); return; }
+    move_on[m] = (u8)on; live_event(V_MOVE, m, on, 0);
+    if (m == M_STUT || m == M_ROLL) { if (on) { st_len = step_samples() * 2.f; rw = 0; st_mode = 1; } else st_mode = 0; }
+    if (m == M_SIG && (CUR.face == C_STRETCH || !on)) { if (on) { tape_v = 1.f; tape_p = lag = 0; rw = 0; st_mode = 3; } else if (st_mode == 3) st_mode = 0; }
+    if (m == M_TAPE) { if (on) { tape_v = 1.f; tape_p = 0; rw = 0; st_mode = 2; } else st_mode = 0; }
+}
+void hp_move(int m, int down)
+{
+    if (m < 0 || m >= NM) return;
+    if (!playing) { drop_down = 0; if (down) { if (m == M_FILL) drum_hit(D_SNARE, .7f); say(MSG_TELL, TELL_PLAY, 0); } return; }
+    if (m == M_BUILD) { if (down) { say(MSG_MOVE, m, 1); if (building) return; move_want[m] = 1; } return; }
+    if (m == M_DROP) {
+        if (down) { say(MSG_MOVE, m, 1); do_move(m, 1); drop_wait = 2; drop_down = 1; drop_reset = 0; drop_t = now_ms_f; }
+        else if (drop_down) { drop_down = 0; if (now_ms_f - drop_t >= HOLD_MS) { if (drop_wait) drop_reset = 1; else knobs_back(10); } }
+        return; }
+    if (down) { move_want[m] = (u8)(move_want[m] == 1 || (move_on[m] && move_want[m] != 2) ? 2 : 1); say(MSG_MOVE, m, move_want[m] == 1); }      /* a tap on, a tap off */
+}
+/* Two that would fight over the same sound swap: the ones that take over the tape, and the two sweeps, which together would leave nothing. */
+static int same_kind(int m) { return m == M_STUT || m == M_ROLL || m == M_TAPE || (m == M_SIG && CUR.face == C_STRETCH) ? 1 : m == M_LOW || m == M_HIGH ? 2 : 0; }
+static void moves_step(void)
+{
+    int m, o, k; if (drop_down && !drop_wait && now_ms_f - drop_t >= HOLD_MS) { drop_down = 0; knobs_back(10); }      /* it landed before the finger had been down long enough to tell */
+    if (mine[M_SIG] && CUR.face != sig_face) { mine[M_SIG] = 0; do_move(M_SIG, 0); }      /* it was the other animal's */
+    for (m = 0; m < NM; m++) if (move_want[m] && m != M_DROP) { int on = move_want[m] == 1; move_want[m] = 0;
+        if (m != M_BUILD) { if (on && (k = same_kind(m)) != 0) for (o = 0; o < NM; o++) if (o != m && move_on[o] && same_kind(o) == k) { mine[o] = 0; do_move(o, 0); }
+            mine[m] = (u8)on; if (m == M_SIG) sig_face = CUR.face; }
+        do_move(m, on); }
+}
+
+/* buttons */
+static void store_loop(int only) { store_req = (u8)(only < 0 ? 1 : 2 + only); }        /* hp_work does it */
+static void finish_keep(void) { if (page != P_KEEP) return; page = P_MAIN; keep_req = 1; }
+static void open_keep(void) { if (keep_req) return; memcpy(kept_s, live_s, 4); kept_n = keep_pick = live_n; page = P_KEEP; keep_t = now_ms_f; }
+static void layer_button(int l)
+{
+    if (page == P_SETUP && skey) { if (l) { skey = (u8)l; S.sel = (u8)l; } return; }
+    if (page == P_EDIT) { edit_layer(l); return; }
+    if (!CUR.has[l] && !pend[l]) { S.sel = (u8)l; new_loop(l, 1); say(MSG_LAYER, l, 1); return; }
+    if (S.sel != l) { S.sel = (u8)l; say(MSG_PICK, l, 0); return; }
+    if (now_ms_f - btn_t[l] > 400) return;          /* held to see what its knobs do: that must not turn it off */
+    if (CUR.has[l]) { CUR.mute[l] ^= 1; say(MSG_LAYER, l, !CUR.mute[l]); if (l && CUR.mute[l]) layer_off(l); { int i, mk = 0; for (i = 0; i < NL; i++) mk |= CUR.mute[i] << i; live_event(V_MUTE, mk, 0, 0); } }
+}
+/* ---- a longer loop. Bars that were there come back. If nobody touched the riff the new ones carry it on, with an answer at the
+ * end of every second bar; if somebody did, they are left empty to fill. */
+static int by_hand(int l) { int i, j; if (CUR.ed >> l & 1) return 1; if (!l) return has_hits(&CUR.k); for (i = 0; i < NS; i++) for (j = 0; j < NP; j++) if (CUR.m[l - 1].e[i][j].vel && CUR.m[l - 1].e[i][j].fl & F_ABS) return 1; return 0; }
+static int steps_differ(int l, int a, int b)        /* how many of a bar's steps are not as in another */
+{
+    int i, d, n = 0; for (i = 0; i < 16; i++) { if (l) { const ev_t *p = &CUR.m[l - 1].e[a + i][0], *q = &CUR.m[l - 1].e[b + i][0]; n += !p->vel != !q->vel || (p->vel && (p->deg != q->deg || (p->fl & F_FX) != (q->fl & F_FX))); }
+        else for (d = 0; d < ND; d++) if (d != D_HAT) n += (CUR.k.v[d][a + i] && CUR.k.th[d][a + i] <= CUR.knob[0]) != (CUR.k.v[d][b + i] && CUR.k.th[d][b + i] <= CUR.knob[0]); } return n;
+}
+static void answer(int l, int b)                    /* the second half of bar b: something else than two bars, or one bar, before */
+{
+    int f = who_of(&CUR, l), at = b * 16 + 8, i, t, n, best = -1; static mel_t w; mel_t *m;
+    if (!l) { static const u8 D[NC][2] = {{D_CONGA, D_RIM}, {D_TOM, D_BELL}, {D_CONGA, D_CONGLO}, {D_CONGLO, D_CONGA}, {D_RIM, D_BELL}, {D_TAMB, D_CONGA}, {D_CONGA, D_CONGLO}}; static const char *const P[4] = {"......6...75", "...6..5.6..7", "..5..6..7.7.", ".6..6..6.5.7"}; const char *p = P[ri(2) + (b & 2)];
+        for (i = 0; i < 8; i++) if (p[i + 4] != '.' || p[i] != '.') { int d = D[f][i & 1], c = p[i + 4] != '.' ? p[i + 4] : p[i]; CUR.k.v[d][at + i] = (u8)(20 + (c - '0') * 11); CUR.k.th[d][at + i] = 0; } return; }
+    m = &CUR.m[l - 1]; w = *m; { int fl = l == L_CHORD ? F_CHORD : l == L_BASS ? 0 : l == L_LEAD ? LEAD_FL(f) : F_SNAP, one = b == 3 ? 16 : 0;      /* the riff, turned a little: tries until it can be told from the bars before */
+        for (t = 0; t < 12 && best < 2; t++) { *m = w; for (i = 0; i < 1 + (t > 1) + (t > 6); i++) develop(m, l, at - (b == 3 ? 4 : 0), at + 8, fl); n = steps_differ(l, b * 16, 0); if (one) { i = steps_differ(l, 48, one); if (i < n) n = i; } if (n > best) best = n; } }
+    for (i = 0; i < 4 && (steps_differ(l, b * 16, 0) < 2 || (b == 3 && steps_differ(l, 48, 16) < 2)); i++) { static const u8 AT[2][4] = {{3, 6, 1, 5}, {2, 5, 7, 4}}; int s = at + AT[b >> 1][i]; if (!m->e[s][0].vel) put(m, s, l == L_CHORD || l == L_BASS ? 0 : i & 1 ? 6 : 7, 80, 3, l == L_CHORD ? F_CHORD : l == L_BASS ? 0 : F_SNAP, 0); }      /* a riff with next to nothing in it */
+    if (f == C_SQUELCH) for (i = 0; i < 8; i++) if (m->e[at + i][0].vel && chance(35)) m->e[at + i][0].vel = 122;
+}
+static void longer(int l, int o, int n)
+{
+    int h = CUR.full[l] > o ? CUR.full[l] : o, i, d, b; if (!CUR.has[l]) return; if (n > h) {
+        if (by_hand(l)) { for (i = h; i < NS; i++) if (l) memset(CUR.m[l - 1].e[i], 0, sizeof CUR.m[0].e[0]); else for (d = 0; d < ND; d++) CUR.k.v[d][i] = CUR.k.th[d][i] = 0; }
+        else if (!(l == L_BASS && CUR.pump)) { mood = S.groove ? 1 + (S.groove > 4) : 0; if (who_of(&CUR, l) == C_SSSVEN) mood = side();
+            for (b = h / 16; b < n / 16; b++) if (b & 1) { int e = 0; for (i = 0; l && i < 16; i++) e += CUR.m[l - 1].e[b * 16 + i][0].vel && !(CUR.m[l - 1].e[b * 16 + i][0].fl & F_FX); if ((l && !e) || steps_differ(l, b * 16, b * 16 - 16) < 2 || (b == 3 && steps_differ(l, 48, 16) < 2)) answer(l, b); } }
+        h = n; }
+    CUR.full[l] = (u8)h;
+}
+static void taste_key(int l) { all_off(); if (l == L_CHORD) play_chord(l, shifted(l, 0), .7f, (int)(SR * .3f), -1); else note_on(l, pt(l), (float)(l == L_BASS ? basekey(l) + semi(shifted(l, 0)) : note_for(l, shifted(l, 0))), .7f, (int)(SR * .3f), -1, 0); }      /* where the first key is now */
+static int oct_len(void) { int i; for (i = 0; i < NL; i++) if (held[i]) return 1; return 0; }      /* the octave buttons are an instrument's loop length while it is held */
+void hp_button(int b, int down)
+{
+    int i; if (b < 0 || b >= NB) return;
+    if (down) {
+        held[b] = 1; used_hold[b] = 0; btn_t[b] = now_ms_f;
+        if (page == P_KEEP && b != B_KEEP) { if (b == B_HOME) { page = P_MAIN; used_hold[b] = 1; return; } }
+        if (b == B_CLIPS) for (i = 0; i < NL; i++) if (held[i]) { store_loop(i); used_hold[i] = used_hold[b] = 1; return; }
+        if (b == B_KEEP && page != P_SHELF && page != P_KEEP) for (i = 0; i < NL; i++) if (held[i]) { used_hold[i] = used_hold[b] = 1; if (npn && plast_layer == i) merge(); else say(MSG_TELL, TELL_NONE, i); return; }      /* hold an instrument and tap KEEP: what you just played on it joins the loop */
+        if (b == B_SETUP) for (i = 1; i < NL; i++) if (held[i]) { page = P_SETUP; skey = (u8)i; S.sel = (u8)i; used_hold[i] = used_hold[b] = 1; return; }
+        if ((b == B_SHORT || b == B_LONG) && held[B_HOME]) { used_hold[B_HOME] = 1; undo(b == B_SHORT ? -1 : 1); return; }
+        if (b == B_HOME && held[B_PLAY]) { S.bpmset = 0; CUR.bpm = GR[S.groove].bpm; used_hold[B_PLAY] = used_hold[b] = 1; say(MSG_SPEED, CUR.bpm, 0); return; }
+        if (b == B_KEEP) { if (page == P_KEEP) finish_keep(); else if (live_n) open_keep(); else say(MSG_TELL, TELL_KEEP, 0); }
+        else if ((b == B_SHORT || b == B_LONG) && held[B_SETUP]) { int v = rev_size() / 10 + (b == B_SHORT ? -1 : 1); v = v < 1 ? 1 : v > 10 ? 10 : v; used_hold[B_SETUP] = 1; CUR.rsz = (u8)v; say(MSG_REVERB, v * 10, 0); }
+        else if ((b == B_SHORT || b == B_LONG) && !oct_len()) { static const i8 LO[4] = {-1, -1, -2, -1}, HI[4] = {2, 1, 1, 1}; int l = S.sel - 1, v; if (l < 0) { say(MSG_TELL, TELL_OCT, 0); return; }      /* the keys, up or down an octave, as far as the instrument still sounds good */
+            v = CUR.oct[l] + (b == B_SHORT ? -1 : 1); v = v < LO[l] ? LO[l] : v > HI[l] ? HI[l] : v; if (v != CUR.oct[l]) for (i = 0; i < 16; i++) { note_off(100 + i); ks[i].sound = 0; } CUR.oct[l] = (i8)v; say(MSG_OCT, v, l + 1); if (!playing) taste_key(l + 1); }
+        else if (b == B_SHORT || b == B_LONG) { int l = S.sel, n; for (i = 0; i < NL; i++) if (held[i]) { l = i; used_hold[i] = 1; S.sel = (u8)i; } n = CUR.len[l]; if (b == B_SHORT ? n > 4 : n < 64) n = b == B_SHORT ? n / 2 : n * 2; if (n != CUR.len[l]) { touch(60 + b); if (n > CUR.len[l]) longer(l, CUR.len[l], n); else if (CUR.full[l] < CUR.len[l]) CUR.full[l] = CUR.len[l]; } CUR.len[l] = (u8)n; CUR.own |= (u8)(1 << l | (l == L_BASS ? BYHAND : 0)); if (ebar >= nbars()) { ebar = 0; esel = -1; } if (l) layer_off(l); say(MSG_LEN, l, n); }
+        else if (b == B_TRACK) say(MSG_LATER, b, 0);
+        return;
+    }
+    if (!held[b]) return; held[b] = 0; if (used_hold[b]) return;
+    if (b < NL) layer_button(b);
+    else if (b == B_PLAY) { if (playing) stop(); else start(); }
+    else if (b == B_SETUP) { page = page == P_SETUP ? P_MAIN : P_SETUP; skey = 0; }
+    else if (b == B_STEPS) { if (page != P_EDIT) say(MSG_LATER, b, 0); else if (epage != EP_STEPS) { epage = EP_STEPS; esel = -1; say(MSG_EDIT, epage, 0); } else { ebar = (u8)((ebar + 1) % nbars()); esel = -1; } }
+    else if (b == B_CLIPS && page == P_EDIT && snd_page()) own_keep(S.sel);
+    else if (b == B_CLIPS) { store_waiting = 0; page = page == P_SHELF ? P_MAIN : P_SHELF; shelf_face = CUR.face; }
+    else if (b == B_HOME) { static u32 last; if (page == P_MAIN && now_ms_f - last < 500) { knobs_back(15); say(MSG_TELL, TELL_KNOBS, 0); } last = now_ms_f; page = P_MAIN; store_waiting = 0; skey = 0; }
+}
+/* Busier and simpler: the same riff with notes filled in or thinned out, a few at a time. Nothing is lost: notes are put
+ * aside, not deleted, so turning back gives exactly the riff there was. Answers 0 when it can go no further. */
+static int sweep(mel_t *m, int fl, int hid, int rank, int set)   /* the notes of one turn: count them, and show (0) or hide (1) them */
+{
+    int i, j, n = 0; for (i = 0; i < NS; i++) for (j = 0; j < NP; j++) { ev_t *e = &m->e[i][j]; if (e->vel && (e->fl & fl) && !!(e->fl & F_HID) == hid && e->th == rank) { n++; if (set == 0) e->fl &= (u8)~F_HID; else if (set == 1) e->fl |= F_HID; } }
+    return n;
+}
+static int top(mel_t *m, int fl, int hid) { int r; for (r = 9; r > 0; r--) if (sweep(m, fl, hid, r, -1)) return r; return 0; }
+static int busy_mel(int l, mel_t *m, int dir)
+{
+    int i, j, p, r, n = 0, len = CUR.len[l], w = len < 16 ? len : 16; u8 on[16];
+    memset(on, 0, sizeof on); for (i = 0; i < len; i++) for (j = 0; j < NP; j++) if (m->e[i][j].vel && !(m->e[i][j].fl & F_HID)) on[i & 15] = 1;
+    for (p = 0; p < w; p++) n += on[p];
+    if (dir > 0) {
+        if ((r = top(m, F_CUT, 1))) { sweep(m, F_CUT, 1, r, 0); return 1; }
+        r = top(m, F_ADD, 0) + 1; if (sweep(m, F_ADD, 1, r, 0)) return 1;
+        if (r > 4 || !n || n >= w - 1) return 0;
+        { int k, add = l == L_BASS || l == L_LEAD ? 2 : 1, any = 0;
+          for (k = 0; k < add; k++) {
+            int best = -1, bs = -1, jump = l == L_BASS ? (chance(35) ? 7 : 0) : l == L_CHORD ? 0 : (chance(50) ? 1 : -1) * (1 + ri(2));
+            for (p = 1; p < w; p++) if (!on[p]) { int sc = ri(8) + 5 * on[(p + w - 1) % w] + 3 * on[(p + 1) % w] + ((p & 3) == 2 ? 3 : (p & 1) ? 1 : 0); if (sc > bs) { bs = sc; best = p; } }
+            if (best < 0) break; on[best] = 1;
+            for (i = best; i < NS; i += 16) { const ev_t *q = 0; int b, d;
+                for (j = 0; j < NP; j++) if (m->e[i][j].vel) break; if (j < NP) continue;
+                for (b = 1; b < 32 && !q; b++) for (j = 0; j < NP; j++) { const ev_t *e = &m->e[(i - b) & 63][j]; if (e->vel && !(e->fl & (F_HID | F_FX))) { q = e; break; } }
+                if (!q) continue;
+                d = q->deg + jump; if (l != L_BASS && l != L_CHORD) { if (d < 0) d += 2; if (d > 14) d -= 2; } else if (l == L_BASS && d > 9) d -= 7;
+                put(m, i, d, l == L_CHORD ? 66 : 74, 2, (q->fl & (F_ABS | F_CHORD | F_SNAP)) | F_ADD, r); any = 1; } }
+          return any; }
+    }
+    if ((r = top(m, F_ADD, 0))) { sweep(m, F_ADD, 0, r, 1); return 1; }
+    r = top(m, F_CUT, 1) + 1; if (sweep(m, F_CUT, 0, r, 1)) return 1;
+    if (n <= 1 || r > 8) return 0;
+    { int k, cut = (n + 2) / 4, first = -1, any = 0; if (cut < 1) cut = 1;
+      for (p = 0; p < w; p++) if (on[p]) { first = p; break; }
+      for (k = 0; k < cut && n > 1; k++, n--) {            /* the in-between notes go first, the first note stays */
+        int best = -1, bs = -1; for (p = 0; p < w; p++) if (on[p] && p != first) { int sc = ri(3) + ((p & 1) ? 12 : (p & 3) ? 6 : 0); if (sc > bs) { bs = sc; best = p; } }
+        if (best < 0) break; on[best] = 0;
+        for (i = best; i < NS; i += w) for (j = 0; j < NP; j++) { ev_t *e = &m->e[i][j]; if (e->vel && !(e->fl & F_HID)) { e->fl = (u8)((e->fl & ~F_ADD) | F_CUT | F_HID); e->th = (u8)r; any = 1; } } }
+      return any; }
+}
+static int heard(const loop_t *l, int d, int t)    /* does ENERGY let this hit through? Under 30 the kit thins out, and at the bottom only the kick and the steady snare are left */
+{
+    static const u8 FL[ND] = {0, 3, 0, 0, 10, 5, 15, 18, 24, 20, 22, 22, 28, 28, 3, 26}; int en = l->knob[0], v = l->k.v[d][t] & 127; if (!v || l->k.th[d][t] > en) return 0; if (!(l->bank & 64)) return 1;
+    if (en < FL[d]) return 0; if (en > 4 || (d != D_KICK && d != D_CLAP && d != D_SNARE)) return 1;
+    return v >= 75 && (l->k.v[d][t] & 128 || ((d == D_KICK || (t & 7) == 4) && l->k.v[d][t & 15] && !l->k.th[d][t & 15]));      /* no fills, no ghost notes */
+}
+static int drum_hits(const kit_t *k, int en) { int d, i, n = 0; for (d = 0; d < ND; d++) for (i = 0; i < CUR.len[0]; i++) if (k->v[d][i] && k->th[d][i] <= en) n++; return n; }
+static int busy_drums(kit_t *k, int dir)             /* up: ENERGY. down: one kind of percussion at a time, never the kick */
+{
+    static const u8 GO[] = {D_SNAP, D_BELL, D_TAMB, D_RIM, D_RIDE, D_SHAKE, D_CONGA, D_TOM, D_SNARE, D_HAT, D_CLAP}; int d, i, g, r = 0, usual = GR[S.groove].knob[0], v = CUR.knob[0], n;
+    for (d = 0; d < ND; d++) for (i = 0; i < NS; i++) if (k->v[d][i] && k->th[d][i] > 128 && k->th[d][i] - 128 > r) r = k->th[d][i] - 128;
+    if (dir > 0 && r) { for (d = 0; d < ND; d++) for (i = 0; i < NS; i++) if (k->th[d][i] == 128 + r) k->th[d][i] = 0; return 1; }
+    if (dir > 0 || v > usual) {                      /* to the next setting of ENERGY, 18 apart from where the groove has it, that sounds different */
+        int was = drum_hits(k, v), at = -1;
+        for (n = usual; n <= 127; n += 18) if (dir > 0 ? n > v && at < 0 && drum_hits(k, n) > was : n < v && drum_hits(k, n) < was) at = n;
+        if (at < 0 && dir < 0 && drum_hits(k, usual) == was) v = usual; else if (at < 0) return 0;
+        if (at >= 0) { CUR.knob[0] = (u8)at; live_event(V_KNOB, 0, at, 0); return 1; } }
+    for (g = 0; g < N(GO); g++) { n = 0; for (d = GO[g]; d <= (GO[g] == D_CONGA ? D_CONGLO : GO[g]); d++) for (i = 0; i < NS; i++) if (k->v[d][i] && !k->th[d][i]) { k->th[d][i] = (u8)(129 + r); if (i < CUR.len[0]) n++; } if (n) return 1; }
+    return 0;
+}
+void hp_busy(int l, int dir)            /* a layer's riff, busier (1) or simpler (-1) */
+{
+    int ok; if (l < 0 || l >= NL) return; used_hold[l] = 1; if (!dir || (!CUR.has[l] && !pend[l])) return;
+    if (clip_play >= 0) unclip();
+    touch(20 + l); ok = l == L_DRUM ? busy_drums(pend[l] ? &nx.k : &CUR.k, dir) : busy_mel(l, pend[l] ? &nx.m[l - 1] : &CUR.m[l - 1], dir);
+    say(MSG_BUSY, l, (dir > 0 ? 1 : 0) | (ok ? 0 : 2));
+}
+void hp_level(int l, int n)              /* a layer's volume, by n steps */
+{
+    int v; if (l < 0 || l >= NL) return; used_hold[l] = 1; if (!CUR.has[l] || !n) return;
+    v = level_of(l) + n; v = v < 0 ? 0 : v > 63 ? 63 : v; set_level(l, v); live_event(V_KNOB, 4 + l, v, 0); say(MSG_LEVEL, l, v);
+}
+static void taste(int l)                            /* a moment of a sound, when nothing is playing */
+{
+    int g = (int)(SR * .45f); layer_off(l);
+    if (!l) { static const u8 D[3] = {D_KICK, D_CLAP, D_OPEN}; static u8 n; kit_sync(); hit(D_KICK, .9f); drum_hit(D[1 + (n++ & 1)], .7f); }
+    else if (l == L_CHORD) play_chord(l, CUR.prog[0], .8f, g, -1); else note_on(l, pt(l), (float)note_for(l, 0), .85f, g, -1, 0);
+}
+/* New riffs. For the whole song: while parts are missing a click adds the next one, the one whose button blinks; a spin, or any click once
+ * all five are there, changes every part at once. For one part, its button held: just that one. Turning back takes back the latest change,
+ * whatever it was: one part, all of them, or a part that was added */
+static int missing(void) { int l; for (l = 0; l < NL; l++) if (!CUR.has[l] && !pend[l]) return l; return -1; }
+static void riff_back(int l)
+{
+    int i, n = 0, one = 0, was; u32 s = 0; if (l >= 0) { if (hn[l]) s = hist_s[l][hn[l] - 1]; } else for (i = 0; i < NL; i++) if (hn[i] && hist_s[i][hn[i] - 1] > s) s = hist_s[i][hn[i] - 1];
+    if (!s) { say(MSG_UNDO, 2, 0); return; }
+    for (i = 0; i < NL; i++) if ((l < 0 || l == i) && hn[i] && hist_s[i][hn[i] - 1] == s) { was = CUR.has[i] || pend[i]; new_loop(i, -1); n++; one = i; if (was && !CUR.has[i] && !pend[i]) say(MSG_LAYER, i, 0); else say(MSG_BACK, i, 0); }
+    if (n > 1) say(MSG_BACK, NL, 0);
+}
+static void riffs(int l, int n, int fast)           /* l: the part, or -1 for the whole song */
+{
+    int i, m = missing(), any = 0; if (n < 0) { riff_back(l); return; }
+    for (i = 0; i < NL; i++) any |= CUR.has[i] | pend[i];
+    if (l < 0 && m >= 0 && (!fast || !any)) l = m;
+    if (l >= 0) { S.sel = (u8)l; if (CUR.has[l] || pend[l]) new_loop(l, fast ? 1 : 0); else { new_loop(l, 1); say(MSG_LAYER, l, 1); } return; }
+    hseq++; hjoin = 1; for (i = 0; i < NL; i++) if (CUR.has[i] || pend[i]) push_hist(i);
+    for (i = 0; i < NL; i++) if (CUR.has[i] || pend[i]) new_loop(i, fast ? 1 : 0);
+    hjoin = 0; say(fast ? MSG_NEW : MSG_VARY, NL, 0);
+}
+static u8 called;
+int hp_called(void) { int f = called; called = 0; return f; }      /* the animal that was just picked, plus one, once: the FM-1 says its name */
+void hp_turn(int e, int n, int fast)     /* a knob: n clicks; fast: spun */
+{
+    if (!n) return; edit_fit();
+    if (e == E_NEW) { int l; for (l = 0; l < NL; l++) if (held[l]) { used_hold[l] = 1; riffs(l, n, fast); return; }
+        if (page == P_EDIT) { hp_busy(S.sel, n > 0 ? 1 : -1); return; }      /* the part on the page: busier or simpler */
+        riffs(-1, n, fast); }
+    else if (e == E_GROOVE) { int l; for (l = 0; l < NL; l++) if (held[l]) {       /* a layer's sound: the animal's own first, then everyone else's */
+            used_hold[l] = 1; S.sel = (u8)l; sound_turn(l, n); if (!playing) taste(l); return; }
+        if (page == P_EDIT) { sound_turn(S.sel, n); if (!playing) taste(S.sel); return; }
+        l = S.groove + (n > 0 ? 1 : -1); if (l < 0) l = 8; if (l > 8) l = 0; load_groove(l); }
+    else if (e == E_CHAR) { int f; if (page == P_SHELF) { shelf_face = (u8)((shelf_face + (n > 0 ? 1 : NC - 1)) % NC); return; } if (page == P_KEEP) return;
+        for (f = 0; f < NL; f++) if (held[f]) { used_hold[f] = 1; who_plays(f, n); return; }
+        if (page == P_EDIT) { edit_page(n); return; }
+        f = ((face_next >= 0 ? face_next : gl_wait ? gl.face : CUR.face) + (n > 0 ? 1 : NC - 1)) % NC; if (gl_wait) { keep_live(&gl); CUR = gl; gl_wait = 0; }
+        if (playing) face_next = f == CUR.face ? -1 : f; else go_face(f); say(MSG_CHAR, f, 0); called = (u8)(f + 1); }
+    else if (e >= E_K1 && e <= E_K4) { int k = e - E_K1, v;
+        if (page == P_EDIT && epage == EP_ENV) { for (v = 1; v < NL; v++) if (held[v]) { used_hold[v] = 1; if (S.sel != v) edit_layer(v); env_turn(v, k == 2 ? E_SUS : ENVK[k], n); return; } }      /* on its own page, holding the instrument turns DECAY into SUSTAIN */
+        if (k == 0) for (v = 0; v < NL; v++) if (held[v]) { hp_level(v, n * 2); return; }
+        if (k) for (v = 1; v < NL; v++) if (held[v]) { static const u8 W[4] = {0, E_ATT, E_LEN, E_REL}; used_hold[v] = 1; S.sel = (u8)v; env_turn(v, W[k], n); say(MSG_ENV, v, W[k]); return; }      /* an instrument held: its attack, length and release */
+        if (held[0]) used_hold[0] = 1;             /* letting go of DRUMS after turning a knob must not mute them */
+        if (held[B_PLAY] && k == 0) { v = CUR.bpm + n; CUR.bpm = (u16)(v < 60 ? 60 : v > 180 ? 180 : v); S.bpmset = 1; glide_n = 0; used_hold[B_PLAY] = 1; say(MSG_SPEED, CUR.bpm, 0); return; }
+        if (page == P_EDIT) { edit_knob(k, n); return; }
+        if (page == P_SETUP && skey) { u8 *q = &CUR.lkey[skey]; int ky, mj; if (k > 2) return; touch(70 + k); if (k == 2) { *q = *q ? 0 : (u8)(1 + CUR.key + 12 * (CUR.maj == 1 || CUR.maj == 4)); layer_off(skey); say(MSG_LKEY, skey, *q); return; }
+            ky = *q ? (*q - 1) % 12 : CUR.key; mj = *q ? (*q - 1) / 12 : CUR.maj == 1 || CUR.maj == 4; if (k == 0) ky = (ky + (n > 0 ? 7 : 5)) % 12; else if (mj != (n > 0)) { mj = n > 0; ky = (ky + (n > 0 ? 3 : 9)) % 12; }
+            *q = (u8)(1 + ky + 12 * mj); layer_off(skey); return; }
+        if (page == P_SETUP) { if (k == 1 && CUR.maj > 1) { CUR.maj = CUR.maj == 4; } if (k == 0) CUR.key = (u8)((CUR.key + (n > 0 ? 7 : 5)) % 12); else if (k == 1) { if (CUR.maj != (n > 0)) { CUR.maj = n > 0; CUR.key = (u8)((CUR.key + (n > 0 ? 3 : 9)) % 12); } } else if (k == 2) { v = CUR.bpm + n; CUR.bpm = (u16)(v < 60 ? 60 : v > 180 ? 180 : v); S.bpmset = 1; glide_n = 0; } if (k < 2) { S.keyset = 1; all_off(); } return; }
+        v = CUR.knob[k] + n * 3; CUR.knob[k] = (u8)(v < 0 ? 0 : v > 127 ? 127 : v); if (!k) CUR.bank |= 64; live_event(V_KNOB, k, CUR.knob[k], 0); say(MSG_KNOB, k, CUR.knob[k]); }
+}
+
+/* BUILD, a step at a time: buildp goes from 0 to 1 in four bars */
+static int bass_out(u32 s)                          /* where the bass steps aside */
+{
+    switch (CUR.face) { case C_LEROY: return buildp > .75f; case C_STRETCH: return 0; case C_HUMPHREY: return (s * 7u & 15u) < (u32)(buildp * 17.f); case C_SSSVEN: return buildp > .25f; case C_SQUELCH: return buildp > .5f; case C_TOCO: return buildp > .6f; default: return buildp > .5f; }
+}
+static void build_step(u32 s)
+{
+    int f = CUR.face; int dv = buildp < .25f ? 4 : buildp < .5f ? 2 : 1; float b = buildp; u32 on = s % (u32)dv == 0; int root = chord_at(s), g1 = (int)(step_samples() * 1.2f); use_key(0);
+    if (f == C_TUSK) { if (on) drum_hit(D_SNARE, .35f + .55f * b); if (CUR.has[L_CHORD] && !CUR.mute[L_CHORD] && s % 2 == 0 && b > .25f) play_chord(L_CHORD, root, .4f + .3f * b, g1, -1); }
+    else if (f == C_LEROY) { if (on) drum_hit(D_CLAP, .4f + .5f * b); if (!(s & 1) || b > .5f) { int k = (int)(b * 64.f + .5f) % 16 + (int)(b * 4.f) * 2; note_on(L_LEAD, &PATCH[C_LEROY][2][1], (float)(CUR.key + 48 + semi(k)), .45f + .45f * b, g1, -1, 0); } }
+    else if (f == C_STRETCH) { if (on) drum_hit(D_TOM, .4f + .5f * b); if (b > .25f && (s % 3 == 0 || (b > .6f && (s & 1)))) drum_hit(D_BELL, .35f + .5f * b); if (b > .75f) drum_hit(D_SNARE, .3f + .5f * b);
+        if (!(s & 1)) note_on(L_CANDY, &PATCH[C_STRETCH][2][0], (float)(CUR.key + 36) + b * 24.f, .3f + .5f * b, (int)(step_samples() * 2.f), -1, 0); }
+    else if (f == C_HUMPHREY) { if (on) note_on(L_CANDY, &PATCH[C_HUMPHREY][3][1], (float)(CUR.key + 60 + (b > .75f ? 7 : 0)), .5f + .45f * b, (int)(step_samples() * (dv > 1 ? 1.3f : .7f)), -1, 0); if (s % (u32)(dv * 2) == 0) drum_hit(D_CLAP, .3f + .5f * b); }
+    else if (f == C_SSSVEN) { if (b >= .2f && on) { note_on(L_CANDY, &FXP, 36, .55f + .45f * b, 0, -1, X_RUMBLE); duck = .6f; } }
+    else if (f == C_TOCO) { if (on) drum_hit(D_TOM, .4f + .55f * b); if (!(s & 3)) drum_hit(D_BELL, .5f + .4f * b); if (b > .5f && (s & 1)) drum_hit(D_SNAP, .3f + .5f * b);
+        if (b > .5f && !(s & 7)) note_on(L_CANDY, &PATCH[C_TOCO][3][1], (float)(CUR.key + 72), .35f + .4f * b, (int)(step_samples() * (b > .75f ? 6.f : 3.f)), -1, 0); }
+    else { if (on) drum_hit(D_SNARE, .25f + .45f * b); if (b > .5f && CUR.has[L_BASS] && !CUR.mute[L_BASS] && (b > .75f || !(s & 1))) { static const u8 U[8] = {0, 0, 7, 0, 4, 0, 7, 9}; ev_t e = {0}; e.deg = (i8)U[s & 7]; e.vel = (u8)(s & 2 ? 124 : 96); e.len = 3; fire_note(L_BASS, &e, s, 1.f); } }
+    buildp += 1.f / 64.f; if (buildp > 1.f) buildp = 1.f;
+}
+/* the sequencer: everything that falls on step s */
+static void step(u32 s)
+{
+    int d, l, i, en = CUR.knob[0], bar0 = !(s & 15), f, alone; float hum;
+    if (bar0) bar_line();
+    en = CUR.knob[0]; moves_step(); run_queued(s); f = CUR.face; sig_on = move_on[M_SIG]; alone = sig_on && (f == C_TUSK || f == C_LEROY);
+    if (!(s & 3)) bph = 0;
+    if (glide_n) { CUR.bpm = (u16)((int)CUR.bpm + (bpm_to - (int)CUR.bpm) / glide_n); glide_n--; }
+    hush = drop_wait && f == C_HUMPHREY && (s & 15) >= 12; if (hush) { if (building) buildp += 1.f / 64.f; return; }
+    if (s < solo_to) { if (!(s & 1)) { static const u8 R[2] = {0, 7}; int r = chord_at(s); if (r > 3) r -= 7; layer_off(L_BASS); note_on(L_BASS, &PATCH[C_STRETCH][0][1], (float)note_for(L_BASS, r + R[s >> 1 & 1]), 1.f, (int)(step_samples() * 1.6f), -1, 0); } return; }
+    if (CUR.has[L_DRUM] && !CUR.mute[L_DRUM] && !alone) {
+        int t = (int)(s % CUR.len[L_DRUM]), anyk = 0; for (i = 0; i < 48; i++) if (CUR.lk[i].v && CUR.lk[i].l == 0 && CUR.lk[i].s == t) anyk = 1;
+        for (d = 0; d < ND; d++) { int v = CUR.k.v[d][t] & 127; if (!heard(&CUR, d, t) || (CUR.dmute >> d & 1)) continue;
+            if (d == D_KICK && ((building && !(f == C_SSSVEN && buildp < .2f) && !(f == C_STRETCH && buildp < .5f)) || move_on[M_NOKICK])) continue; if (building && buildp > .5f && (d == D_CLAP)) continue;
+            if (sig_on && f == C_TOCO && (d == D_CONGA || d == D_CONGLO || d == D_SNAP)) continue;
+            if (move_on[M_FILL] && (d == D_CLAP || d == D_CONGA || d == D_RIM)) continue;
+            hum = .94f + .06f * (float)ri(100) * .01f; if (anyk) { int o = lk_get(0, t, d << 4); if (o && !chance(o)) continue; note_kt = lk_get(0, t, 2 | d << 4); } drum_step(d, (float)v * (1.f / 127.f) * hum); }
+    }
+    if (sig_on && f == C_TOCO) { char c = CSOLO[s & 31]; int q = c == 'c' ? D_CONGA : c == 'l' ? D_CONGLO : c == 'b' ? D_SNAP : c == 't' ? D_TOM : 0; if (q) hit(q, .72f + .28f * (float)ri(100) * .01f); }
+    if (move_on[M_FILL]) { static const u8 F[NC][16] = {{D_SNARE, 0, D_SNARE, D_SNARE, 0, D_SNARE, D_TOM, 0, D_SNARE, D_TOM, 0, D_CONGLO, D_SNARE, D_SNARE, D_SNARE, D_SNARE},
+            {D_TOM, 0, D_TOM, D_SNARE, 0, D_TOM, D_BELL, 0, D_SNARE, D_SNARE, D_TOM, 0, D_TOM, D_TOM, D_SNARE, D_SNARE}, {D_CONGA, D_CONGA, 0, D_CONGLO, 0, D_RIM, D_CONGA, 0, D_CONGLO, 0, D_CONGA, D_CONGA, D_SNAP, D_CONGA, D_CONGLO, D_CLAP},
+            {D_RIM, 0, 0, D_RIM, 0, 0, D_RIM, 0, D_TOM, 0, D_RIM, D_TOM, 0, D_RIM, D_TOM, D_CLAP}, {D_CLAP, 0, D_CLAP, 0, 0, D_CLAP, 0, D_CLAP, D_SNARE, D_CLAP, 0, D_CLAP, D_SNARE, D_CLAP, D_SNARE, D_CLAP},
+            {D_SNARE, D_TOM, 0, D_SNARE, D_TOM, 0, D_CONGA, D_CONGLO, D_SNARE, 0, D_TOM, D_TOM, D_SNARE, D_SNARE, D_TOM, D_CONGLO},
+            {D_TOM, 0, D_TOM, D_SNAP, 0, D_TOM, D_CONGA, 0, D_SNAP, D_SNAP, D_CONGA, 0, D_TOM, D_TOM, D_TOM, D_CONGLO}}; int q = F[f][s & 15]; if (q) hit(q, .7f + .02f * (float)(s & 15)); }
+    if (building) build_step(s);
+    if (sig_on && f == C_LEROY) { char c = SLAP[s >> 4 & 1][s & 15]; if (c != '.') { int r = chord_at(s); if (r > 3) r -= 7; layer_off(L_BASS); note_on(L_BASS, &PATCH[C_LEROY][0][1], (float)note_for(L_BASS, r + (c == 'o' ? 7 : c - '0')), (s & 3) ? .8f : 1.f, (int)(step_samples() * .8f), -1, 0); } }
+    for (l = 1; l < NL; l++) if (CUR.has[l] && !CUR.mute[l] && !(alone && (f == C_LEROY || (l != L_CHORD && l != L_LEAD))) && !(building && l == L_BASS && bass_out(s))) {
+        const ev_t *e = CUR.m[l - 1].e[s % CUR.len[l]];
+        { int t = (int)(s % CUR.len[l]), o = lk_get(l, t, 0); if (o && !chance(o)) continue; note_tone = (float)lk_get(l, t, 1) * .06f; }
+        for (i = 0; i < NP; i++) if (e[i].vel && !(e[i].fl & F_HID)) fire_note(l, &e[i], s, alone ? 1.12f : 1.f); note_tone = 0; }
+    if (npn && !offer && s > plast_end + 16u) { for (i = 0, d = 0; i < 16; i++) d |= ks[i].down; if (!d) { offer = 1; } }
+}
+static void clip_events(void)
+{
+    bar_t *b; float at = phf + (float)(i32)(stepn - (stepn ? stepn - 1 : 0) / 16u * 16u);
+    if (clip_play < 0) return;
+    if (!shelf[clip_play].perf) return; b = &pb[pbi];
+   
+    while (clip_ev < b->ne && b->e[clip_ev].at <= at + .02f) { evt_t *e = &b->e[clip_ev++];
+        if (e->type == V_NOTE) { if (e->a == L_DRUM) hit(e->b & 15, .82f); else { ev_t n = {0}; n.deg = (i8)e->b; n.vel = 104; n.len = e->c; n.fl = (u8)(F_ABS | (e->a == L_CHORD ? F_CHORD : 0)); fire_note(e->a, &n, stepn, 1.f); } }
+        else if (e->type == V_KNOB) { if (e->a >= 4) set_level(e->a - 4, e->b); else CUR.knob[e->a & 3] = e->b; } else if (e->type == V_MOVE) { if (!mine[e->a]) do_move(e->a, e->b); } else if (e->type == V_MUTE) { int i; for (i = 0; i < NL; i++) CUR.mute[i] = e->a >> i & 1; }
+        else if (e->type == V_DMUTE) CUR.dmute = (u16)(e->a | e->b << 8); }
+}
+
+/* ================================================================ the mix */
+#define BK 128
+static float ol[BK], or_[BK], dl_[BK], dr_[BK], ml[BK], mr[BK], sd[BK], srv_[BK], wl[BK], wr[BK], lim = 1.f, vol = .8f, volz = .8f, tonez, swl = 1.f, swh = 0.f;
+static svf_t fl[2], fh[2], fl2[2], fh2[2];
+float *hp_left(void) { return ol; }
+float *hp_right(void) { return or_; }
+void hp_volume(float v) { vol = v * v * 1.25f; }
+static float bl_[BK], br_[BK], bph = 1.f, bg = 1.f;               /* the bass on its own, and its pump: 0 on the beat, open again by the off-beat */
+static float lg[NL] = {1.f, 1.f, 1.f, 1.f, 1.f}, dc[2], hpc = 16.f;
+void hp_gain(float g) { vol = g * 1.25f; }              /* the same for a volume that is squared already */
+/* the second core draws about half of the voices, into places of its own; what it needs is set out before it starts */
+static struct { float ml[BK], mr[BK], sd[BK], rv[BK]; float ech, wet, all; u32 n; u8 list[NV], cnt; } c2;
+static float vg(const voice_t *v) { return LEVEL[v->layer] * lg[v->layer]; }
+static void c2_job(u32 a)
+{
+    u32 n = c2.n; int k; (void)a; memset(c2.ml, 0, n * 4); memset(c2.mr, 0, n * 4); memset(c2.sd, 0, n * 4); memset(c2.rv, 0, n * 4);
+    for (k = 0; k < c2.cnt; k++) { voice_t *v = &vo[c2.list[k]]; if (v->on) voice_render(v, c2.ml, c2.mr, c2.sd, c2.rv, n, vg(v), c2.ech, c2.wet, c2.all); }
+}
+int hp_shed(void);
+static int cost(const voice_t *v) { static const u8 C[9] = {7, 7, 9, 7, 7, 5, 7, 4, 5}; return C[v->p->type]; }        /* in about 50 cycles a sample, from prof/ */
+static int cost1(void) { int k, a = 28; for (k = 0; k < ND; k++) a += dr[k].on * 3; return a; }                          /* the first core's drums, echo, reverb and mix */
+static void voices(u32 n, float ech, float wet, float all, int pumped)      /* pumped: the bass goes to a place of its own, always on the first core */
+{
+    int k, a = cost1(), b = 0, two; u8 mine_[NV], m = 0; c2.cnt = 0; c2.n = n; c2.ech = ech; c2.wet = wet; c2.all = all;
+    if (pumped) for (k = 0; k < NV; k++) if (vo[k].on && vo[k].layer == L_BASS) { mine_[m++] = (u8)k; a += cost(&vo[k]); }
+    for (k = 0; k < NV; k++) if (vo[k].on && !(pumped && vo[k].layer == L_BASS)) { int c = cost(&vo[k]); if (n >= 16 && b + c <= a + c) { c2.list[c2.cnt++] = (u8)k; b += c; } else { mine_[m++] = (u8)k; a += c; } }
+    two = c2.cnt && hpx_par(c2_job, 0);
+    if (c2.cnt && !two) while (a + b > 140 && hp_shed()) { a = cost1(); for (k = 0; k < NV; k++) if (vo[k].on) a += cost(&vo[k]); b = 0; }      /* one core: fewer tails */
+    for (k = 0; k < m; k++) { voice_t *v = &vo[mine_[k]]; int p = pumped && v->layer == L_BASS; if (v->on) voice_render(v, p ? bl_ : ml, p ? br_ : mr, sd, srv_, n, vg(v), ech, wet, all); }
+    if (c2.cnt) { u32 i; if (!two || hpx_join()) c2_job(0); for (i = 0; i < n; i++) { ml[i] += c2.ml[i]; mr[i] += c2.mr[i]; sd[i] += c2.sd[i]; srv_[i] += c2.rv[i]; } }
+}
+/* too much to draw in time: the quietest tail goes. Answers 0 when there is none */
+int hp_shed(void)
+{
+    int k, b = -1; for (k = 0; k < NV; k++) if (vo[k].on && vo[k].rel && (b < 0 || vo[k].env < vo[b].env)) b = k;
+    if (b < 0) for (k = 0; k < NV; k++) if (vo[k].on && !vo[k].atk && vo[k].layer != L_BASS && (b < 0 || vo[k].env < vo[b].env)) b = k;
+    if (b < 0) return 0; vo[b].rel = 1; if (vo[b].env < .05f) vo[b].on = 0; else vo[b].env *= .4f; return 1;
+}
+static void seg(u32 n, u32 at)
+{
+    u32 i; int k, f = CUR.face, sg = playing && move_on[M_SIG]; float kn = CUR.knob[3] * (1.f / 64.f), up2 = kn > 1.f ? kn - 1.f : 0, all = up2 * up2 * .55f, dry = 1.f - .5f * up2 * up2, sp = (CUR.ech ? CUR.ech - 1 : CUR.knob[3]) * (1.f / 64.f), big = sig_on && f == C_TUSK ? 1.7f : 1.f, wet = kn * big, depth = (.22f + CUR.knob[2] * (1.f / 127.f) * .5f) * STYLE[who_of(&CUR, 0)].pump, kd = decay(.085f), *L = ol + at, *R = or_ + at;
+    int pumped = playing && CUR.pump && CUR.has[L_BASS]; float bst = 1.f / (step_samples() * 2.f); if (pumped) { memset(bl_, 0, n * 4); memset(br_, 0, n * 4); }
+    float tape_d = step_samples() * 9.f, beat = step_samples() * 2.f, skip = beat * 2.f < (float)(RL - 64) ? beat * 2.f : beat; if (tape_d > RL * 1.98f) tape_d = RL * 1.98f; tape_d = 1.f / tape_d;       /* a tape stop reads half of what it lasts: shorter at slow speeds, so it fits. beat, skip: at half the rate */
+    memset(dl_, 0, n * 4); memset(dr_, 0, n * 4); memset(ml, 0, n * 4); memset(mr, 0, n * 4); memset(sd, 0, n * 4); memset(srv_, 0, n * 4); memset(wl, 0, n * 4); memset(wr, 0, n * 4);
+    kit_sync(); wob_hz = (float)CUR.bpm * (1.f / 30.f);
+    { float ac = 0, am = 1.f, oth = 1.f, cu = 0; u32 st = stepn ? stepn - 1 : 0;           /* what the moves do to the sounds themselves */
+      if (f == C_SQUELCH) { if (building) ac = buildp * 2.7f; else if (playing && st < low_to) ac = -.5f; if (sg) ac = .8f; }
+      if (sg && f == C_HUMPHREY) { static const u8 H[16] = {1, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 0, 1, 1, 0, 1}; cu = 1.5f * sn(wrap((float)(st & 63) * (1.f / 3.f))) + .4f; am = H[st & 15] ? 1.25f : .12f; oth = .5f; }
+      acid_open += (ac - acid_open) * (ac < acid_open - 1.f ? 1.f : .15f); lay_cut[L_BASS] += (cu - lay_cut[L_BASS]) * .2f; lay_amp[L_BASS] += (am - lay_amp[L_BASS]) * .5f; for (k = 2; k < NL; k++) lay_amp[k] += (oth - lay_amp[k]) * .2f;
+      { float t = playing ? (float)(st & 127) * (1.f / 128.f) : 0; for (k = 1; k < NL; k++) { static const u8 AT[5] = {0, 0, 45, 90, 20}; wander[k] += ((playing ? sn(wrap(t + (float)AT[k] * .01f)) : 0) - wander[k]) * .02f; } }      /* eight bars round, each layer somewhere else on the way */
+      sigv += ((sg && f == C_SSSVEN ? 1.f : 0.f) - sigv) * (sg ? .0008f : .05f) * (float)n * (1.f / 64.f); }
+    for (k = 0; k < NL; k++) lg[k] += (gain_of(k) - lg[k]) * .12f;
+    drum_render(dl_, dr_, srv_, n, .5f * kn, all); for (i = 0; i < n; i++) { dl_[i] *= lg[0]; dr_[i] *= lg[0]; srv_[i] *= lg[0]; }
+    voices(n, sp * big, wet, all, pumped);
+    if (move_on[M_ECHO]) for (i = 0; i < n; i++) sd[i] += (dl_[i] + dr_[i] + ml[i] + mr[i]) * .38f;
+    echo(sd, wl, wr, n, step_samples() * 3.f, move_on[M_ECHO] ? .72f : .3f + .16f * sp); room(srv_, wl, wr, n, rev_size());
+    { float t = CUR.knob[1] * (1.f / 127.f), a = t < .47f ? 170.f * ex2(t * (1.f / .47f) * 6.7f) : 18000.f, b = t > .53f ? 24.f * ex2((t - .53f) * (1.f / .47f) * 6.6f) : 16.f; svc_t c, h; float x, bp, hp, lo, bs = 1.f / (step_samples() * 32.f);
+      swl += move_on[M_LOW] ? -(float)n * bs : (float)n * bs * 24.f; swl = clampf(swl, 0, 1); swh += move_on[M_HIGH] ? (float)n * bs : -(float)n * bs * 24.f; swh = clampf(swh, 0, 1);
+      { float s = 200.f * ex2(swl * 6.5f), g = 20.f * ex2(swh * 6.9f), u = building ? 20.f * ex2(buildp * 4.9f * STYLE[f].climb) : 16.f; if (building && f == C_SSSVEN) { float z = 16000.f * ex2(-buildp * 5.6f); if (z < a) a = z; } if (sigv > .01f) { float z = 18000.f * ex2(-sigv * 2.3f); if (z < a) a = z; z = 30.f * ex2(sigv * 6.4f); if (z > b) b = z; } if (swl < 1 && s < a) a = s; if (g > b && swh > 0) b = g; if (u > b) b = u; }
+      lpc += (a - lpc) * .08f; hpc += (b - hpc) * .08f; svc(&c, lpc, .95f); svc(&h, hpc, .95f);
+      for (i = 0; i < n; i++) { float g = 1.f - depth * duck, l, r, p; duck *= kd;
+        l = dl_[i] * .62f + (ml[i] * dry + wl[i] * .8f) * g; r = dr_[i] * .62f + (mr[i] * dry + wr[i] * .8f) * g; if (pumped) { float t = bph * bph * (3.f - 2.f * bph); bph += bst; if (bph > 1.f) bph = 1.f; bg += (t * t - bg) * .012f; l += bl_[i] * bg; r += br_[i] * bg; } dc[0] += (l - dc[0]) * .0012f; l -= dc[0]; dc[1] += (r - dc[1]) * .0012f; r -= dc[1]; if (move_on[M_ECHO]) { l = l * .75f; r = r * .75f; }
+        if (sigv > .003f) { static float C[2][64]; static u32 cp; float h1 = noise() * sigv * .16f; l += h1; r += h1; h1 = l + C[0][cp & 63] * .86f * sigv; C[0][cp & 63] = h1; l = h1 * (1.f - .5f * sigv); h1 = r + C[1][(cp + 9) & 63] * .86f * sigv; C[1][cp & 63] = h1; r = h1 * (1.f - .5f * sigv); cp++; }
+        hushg += ((hush ? 0.f : 1.f) - hushg) * .02f; l *= hushg; r *= hushg;
+        if (lpc < 17000.f) { svr(&fl[0], &c, l, &l, &bp, &hp); svr(&fl[1], &c, r, &r, &bp, &hp); }
+        if (hpc > 18.f) { svr(&fh[0], &h, l, &lo, &bp, &x); l = x; svr(&fh[1], &h, r, &lo, &bp, &x); r = x; }
+        if (st_mode == 1) {             /* catch the next slice as it goes by, then repeat it; ROLL halves it as it goes */
+            u32 sl = (u32)st_len, rel = rw++, o; float e = 1.f; if (sl < 64) sl = 64; if (sl > RL) sl = RL;
+            if (rel < sl) { RG[0][rel] = (short)s16(l * RGQ); RG[1][rel] = (short)s16(r * RGQ); }
+            else { if (move_on[M_ROLL]) sl = rel > sl * 4u ? sl / 4u : rel > sl * 2u ? sl / 2u : sl; o = (rel - (u32)st_len) % sl; if (o < 60) e = (float)o / 60.f; else if (sl - o < 60) e = (float)(sl - o) / 60.f; e *= 1.f / RGQ; l = (float)RG[0][o] * e; r = (float)RG[1][o] * e; } }
+        else if (st_mode == 2) { u32 q = (u32)(i32)tape_p, q1; float fr = tape_p - (float)(i32)q, e = clampf(tape_v * 5.f, 0, 1) * (1.f / RGQ);
+            if (rw < RL) { RG[0][rw] = (short)s16(l * RGQ); RG[1][rw] = (short)s16(r * RGQ); rw++; } q1 = q + 1 < rw ? q + 1 : q;
+            l = ((float)RG[0][q] * (1 - fr) + (float)RG[0][q1] * fr) * e; r = ((float)RG[1][q] * (1 - fr) + (float)RG[1][q1] * fr) * e;
+            if (tape_p + tape_v < (float)(RL - 2)) tape_p += tape_v; tape_v -= tape_d; if (tape_v < 0) tape_v = 0; }
+        else if (st_mode == 3) {        /* half speed, a stretched tape: two beats last four, then it skips to where the music is */
+            if (rw++ & 1) { u32 q = (rw / 2u - 1u) % RL; RG[0][q] = (short)s16((hs_l + l) * (RGQ * .5f)); RG[1][q] = (short)s16((hs_r + r) * (RGQ * .5f)); } hs_l = l; hs_r = r;
+            { u32 q = (u32)(i32)tape_p, q1 = q + 1 >= RL ? 0 : q + 1; float fr = tape_p - (float)(i32)q, e = rw > 8 ? 1.f / RGQ : 0; l = ((float)RG[0][q] * (1 - fr) + (float)RG[0][q1] * fr) * e; r = ((float)RG[1][q] * (1 - fr) + (float)RG[1][q1] * fr) * e; }
+            if (rw > 8) { tape_p += tape_v * .5f; lag += (1.f - tape_v) * .5f; if (tape_v > .5f) { tape_v -= .5f / beat; if (tape_v < .5f) tape_v = .5f; } if (lag > skip) { lag -= skip; tape_p += skip; } if (tape_p >= RL) tape_p -= RL; } }
+        l *= .92f; r *= .92f; p = l < 0 ? -l : l; { float q = r < 0 ? -r : r; if (q > p) p = q; } p = p > .82f ? .82f / p : 1.f; lim += p < lim ? (p - lim) * .06f : (p - lim) * .00012f; l = sat(l * lim * 1.06f); r = sat(r * lim * 1.06f);
+        volz += (vol - volz) * .003f; L[i] = l * volz; R[i] = r * volz; } }
+    kick_env *= ex2(-(float)n * ISR * 9.f);
+}
+static int beat_col(void);
+void hp_render(int n)
+{
+    u32 at = 0, N_ = (u32)n; int i;
+    clockf += (u32)n * 1000u; { u32 sr = (u32)SR, q = clockf / sr; now_ms_f += q; clockf -= q * sr; }
+    if (held[B_CLIPS] && !used_hold[B_CLIPS] && now_ms_f - btn_t[B_CLIPS] > 550) { used_hold[B_CLIPS] = 1; if (page == P_EDIT && snd_page()) own_drop(S.sel); else store_loop(-1); }
+    if (held[B_STEPS] && !used_hold[B_STEPS] && now_ms_f - btn_t[B_STEPS] > 500 && page != P_EDIT) { used_hold[B_STEPS] = 1; store_waiting = 0; edit_open(); }
+    if (page == P_KEEP && now_ms_f - keep_t > 5000) finish_keep();
+    for (i = 0; i < 16; i++) if (ks[i].down && !ks[i].hold && S.sel == L_DRUM && page != P_SHELF && page != P_EDIT && now_ms_f - key_t[i] > 500) { ks[i].hold = 1; CUR.dmute ^= (u16)(1 << i); say(MSG_DRUM, i, !(CUR.dmute >> i & 1)); live_event(V_DMUTE, CUR.dmute & 255, CUR.dmute >> 8, 0); if (ks[i].pi >= 0 && ks[i].pi == npn - 1) npn--; ks[i].pi = -1; }
+    if (clip_start && !playing && (clip_next < 0 || (pn_clip == clip_next && !pn_bar))) { clip_start = 0; if (clip_next >= 0) start(); }
+    while (at < N_) {
+        u32 m = N_ - at; if (m > BK) m = BK;
+        if (playing) { float inc = (float)CUR.bpm * (1.f / 15.f) * ISR, nxt = stepn & 1 ? swing() : 0.f;
+            if (phf >= nxt) { phf -= 1.f; step(stepn++); clip_events(); continue; }
+            { float sm = (nxt - phf) / inc; u32 q = sm > (float)BK ? BK : (u32)(i32)sm + 1; if (q < m) m = q; } clip_events(); seg(m, at); phf += (float)CUR.bpm * (1.f / 15.f) * ISR * (float)(i32)m; }
+        else seg(m, at);
+        at += m;
+    }
+}
+
+/* ================================================================ lights, and what the page draws */
+static int own_keys(const loop_t *l) { int i; for (i = 1; i < NL; i++) if (l->lkey[i] && l->has[i] && !l->mute[i] && l->lkey[i] != 1 + l->key + 12 * (l->maj == 1 || l->maj == 4)) return 1; return 0; }
+static int mixed_keys(void)                          /* more than one key in what is playing or about to be kept */
+{
+    if (page == P_KEEP) { int i, f = kept_n - keep_pick; for (i = f; i < kept_n; i++) if (bars_key[kept_s[i]] != bars_key[kept_s[f]] || bars_key[kept_s[i]] & 128) return 1; return 0; }
+    return own_keys(&CUR) || (clip_play >= 0 && shelf[clip_play].mixed);
+}
+i32 *hp_disp(void)
+{
+    i32 *d = disp; int i, next = -1, any = 0; u32 lit = 0, glow = 0, kl = 0, kg = 0; u32 blink = div_(now_ms_f, 220) & 1; u32 cs = stepn ? stepn - 1 : 0;
+    edit_fit();
+    for (i = 0; i < NL; i++) { int h = CUR.has[i] || pend[i]; any |= h; if (!h && next < 0) next = i; if (CUR.has[i] && !CUR.mute[i]) lit |= 1u << i; else if (pend[i] && blink) lit |= 1u << i; }
+    if (!playing) glow |= 1u << B_PLAY; else { lit |= 1u << B_PLAY; if (next >= 0 && !pend_any) glow |= 1u << next; else if (next < 0 && !S.stored && !pend_any && page == P_MAIN) glow |= 1u << B_CLIPS; }
+    if (npn && held[plast_layer] && page != P_SHELF && page != P_KEEP) glow |= 1u << B_KEEP;      /* hold the instrument: KEEP adds what you played */
+    if (page == P_EDIT) { glow = 0; if (S.sel && snd_page() && own_at(S.sel) < 0 && edited(S.sel)) glow = 1u << B_CLIPS; }      /* a changed sound can be kept */
+    if (page == P_SETUP) lit |= 1u << B_SETUP; if (page == P_SHELF) lit |= 1u << B_CLIPS; if (page == P_KEEP) { lit |= 1u << B_KEEP; if (blink) glow |= 1u << B_KEEP; }
+    for (i = 1, d[121] = 0; i < NL; i++) if (held[i] && page != P_SHELF && page != P_KEEP) { riff_at(i, 0, &d[121]); break; }
+    if (held[0] && CUR.has[0] && page != P_SHELF && page != P_KEEP) { d[121] = 1; kl = (u32)(snare_in(&CUR.k) && !(CUR.dmute & SNARES)); }
+    if (d[121]) kg = (1u << d[121]) - 1; else
+    if (page == P_SHELF) { for (i = 0; i < NCLIP; i++) if (shelf[i].used && shelf[i].face == shelf_face) { if (clip_play == i || (clip_next == i && blink)) kl |= 1u << shelf[i].pos; else kg |= 1u << shelf[i].pos; } }
+    else if (page == P_KEEP) { for (i = 0; i < kept_n; i++) if (i < keep_pick) kl |= 1u << i; else kg |= 1u << i; }
+    else if (page == P_EDIT) { edit_lights(&kl, &kg, cs); lit |= 1u << B_STEPS; }
+    else if (S.sel == L_DRUM) { for (i = 0; i < ND; i++) { int s, on = 0; if (CUR.dmute >> i & 1) continue; if (CUR.has[L_DRUM]) for (s = 0; s < CUR.len[0]; s++) if (heard(&CUR, i, s)) on = 1; if (dr[i].on && dr[i].t < .09f) kl |= 1u << i; else if (on) kg |= 1u << i; } }
+    else { int r = chord_at(cs); for (i = 0; i < 16; i++) if (in_chord(i, r)) kg |= 1u << i; }
+    for (i = 0; i < 16; i++) if (ks[i].down || ks[i].queued) kl |= 1u << i;
+    d[0] = playing; d[1] = (i32)(cs & 63); d[2] = S.sel; d[3] = page; d[4] = (i32)lit; d[5] = (i32)glow; d[6] = (i32)kl; d[7] = (i32)kg;
+    for (i = 0; i < NL; i++) { d[8 + i] = CUR.len[i]; d[13 + i] = CUR.has[i] | CUR.mute[i] << 1 | (pend[i] ? 4 : 0); d[18 + i] = who_of(&CUR, i) * 4 + patch_of(i); d[53 + i] = level_of(i); }
+    for (i = 0; i < 4; i++) d[23 + i] = CUR.knob[i];
+    d[122] = rev_size(); d[123] = held[B_HOME] ? 3 : held[B_SETUP] ? 2 : oct_len(); d[125] = CUR.sty; d[126] = CUR.bank; { int l = S.sel; const patch_t *p; for (i = 1; i < NL; i++) if (held[i]) l = i; if (l) { p = pt(l); d[128] = (i32)(p->a * 1000.f + .5f); d[129] = (i32)(p->hold * 1000.f + .5f); d[130] = (i32)(p->d * 1000.f + .5f); d[131] = (i32)(p->s * 100.f + .5f); d[132] = (i32)(p->r * 1000.f + .5f); d[133] = CUR.snd[l - 1][5]; } }      /* the envelope, in ms and % */
+    d[124] = S.sel ? CUR.oct[S.sel - 1] : 0; d[27] = CUR.bpm; d[28] = CUR.key; d[29] = CUR.maj == 1 || CUR.maj == 4; d[110] = CUR.maj; d[30] = S.groove; d[31] = msg; d[32] = msg_a; d[33] = msg_b; d[34] = (i32)(now_ms_f - msg_t);
+    d[35] = npn ? plast_layer + 1 : 0; d[36] = keep_pick | kept_n << 8; d[37] = (i32)(kick_env * 1000.f); d[38] = (i32)(buildp * 1000.f) | (building ? 1 << 16 : 0) | (drop_wait ? 1 << 17 : 0); d[39] = clip_play < 0 || shelf[clip_play].face != shelf_face ? 255 : shelf[clip_play].pos;
+    { u32 mv = 0; for (i = 0; i < NM; i++) if ((move_on[i] && move_want[i] != 2) || move_want[i] == 1) mv |= 1u << i; d[42] = (i32)mv; } { float f = phf; if (f < 0) f += 1.f; if (f < 0) f = 0; if (f >= 1.f) f -= 1.f; d[43] = (i32)(f * 1000.f); } d[44] = CUR.dmute; d[45] = GR[S.groove].bpm; d[46] = any; d[47] = store_waiting; d[48] = live_n; d[49] = S.stored; d[50] = (i32)hn[S.sel]; d[58] = mixed_keys();
+    { u32 u = 0, pf = 0; int n = 0, sh = 0; for (i = 0; i < NCLIP; i++) if (shelf[i].used) { n++; sh |= 1 << shelf[i].face; if (shelf[i].face == shelf_face) { u |= 1u << shelf[i].pos; if (shelf[i].perf) pf |= 1u << shelf[i].pos; d[64 + shelf[i].pos] = shelf[i].who; } } d[51] = (i32)u; d[52] = (i32)pf; d[62] = n; d[63] = sh; }
+    d[59] = CUR.face; d[60] = face_next >= 0 ? face_next + 1 : 0; d[61] = shelf_face; edit_disp(d);
+    return d;
+}
+void *hp_state(void) { return &S; }
+int hp_state_size(void) { return sizeof S; }
+int hp_root(int l, int st) { return chord_for(l, (u32)st); }      /* for the tests: the chord a layer sits on */
+#define MAGIC 0x48505431u
+void hp_init(float sr, u32 seed)
+{
+    dsp_init(sr); sr_now = sr; rs = seed ? seed : 1; memset(&S, 0, sizeof S); S.magic = MAGIC; load_groove(0); CUR = gl; msg = 0; un_clear();
+}
+int hp_loaded(void)                    /* after hp_restore put bytes back: are they good? */
+{
+    int ok = S.magic == MAGIC && good(&CUR) && S.sel < NL && S.groove < 9;
+    if (!ok) { memset(&S, 0, sizeof S); S.magic = MAGIC; load_groove(0); CUR = gl; msg = 0; }
+    un_clear();
+    return ok;
+}
+int hp_heard(int d, int t) { return heard(&CUR, d & 15, t & 63) && !(CUR.dmute >> (d & 15) & 1); }      /* for the tests */
+const char *hp_patch_name(int l, int p) { int f = (p >> 2) % NC; if (p >= 300) return PATCH3[(l - 1) & 3][p & 3].name; if (p >= 200) return l == L_CHORD ? DEEP_DUB.name : HYPNO_PING.name; if (l && p < 100) { int i = NEW2[f][(l - 1) & 3][p & 3]; if (i) return PATCH2[i - 1].name; if (p == C_SSSVEN * 4 && l == L_CHORD) return DEEP_DUB.name; } p %= 100; f = (p >> 2) % NC; return l ? PATCH[f][(l - 1) & 3][p & 3].name : f == C_SSSVEN && p & 2 ? KIT4[p & 1].name : KIT[f][p & 1].name; }      /* p: animal times 4, plus which; 100 more for the first set, 200 for what came between, 300 for Squelch's third */
+void hp_stop(void) { if (playing) stop(); }

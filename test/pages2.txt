@@ -1,0 +1,112 @@
+tap PLAY
+wait 1900
+tap SEL
+wait 1900
+tap ENV
+wait 1900
+tap LFO
+wait 1900
+tap EDIT
+wait 1900
+turn SELECT 4
+wait 2600
+tap SEL
+wait 60
+press SEQ
+wait 900
+release SEQ
+wait 200
+expect page 4
+tapkey w0
+wait 1300
+shot p_steps.png
+turn SELECT 1
+wait 1300
+shot p_sound.png
+turn K1 9
+wait 150
+shot p_sound2.png
+turn SELECT 1
+wait 1300
+shot p_shape.png
+turn SELECT 1
+wait 1300
+shot p_env.png
+press SEL
+wait 300
+shot p_env_sus.png
+release SEL
+tap ENV
+wait 1200
+turn SELECT 1
+wait 1300
+shot p_chords.png
+tapkey w3
+wait 200
+shot p_scale.png
+tap FX
+wait 1300
+shot p_kit.png
+tap HOME
+wait 200
+expect page 0
+tap GLO
+wait 300
+expect page 1
+shot p_setup.png
+press ENV
+wait 100
+tap GLO
+release ENV
+wait 200
+turn K1 2
+wait 300
+shot p_ownkey.png
+tap HOME
+wait 1200
+shot p_main_own.png
+press ENV
+turn K4 5
+wait 100
+shot p_rel.png
+release ENV
+wait 1200
+press ENV
+turn SELECT 2
+wait 100
+release ENV
+wait 60
+shot p_who.png
+wait 1500
+shot p_main_who.png
+tap REC
+wait 200
+shot p_keep.png
+tap REC
+wait 500
+press SAVE
+wait 700
+release SAVE
+wait 300
+tap SAVE
+wait 300
+expect page 2
+shot p_shelf.png
+turn SELECT 1
+wait 300
+shot p_shelf2.png
+tap HOME
+wait 200
+press GLO
+tap OCT+
+release GLO
+wait 100
+shot p_rev.png
+press HOME
+tap OCT-
+release HOME
+wait 100
+shot p_undo.png
+turn SELECT 2
+wait 2500
+shot p_sam.png

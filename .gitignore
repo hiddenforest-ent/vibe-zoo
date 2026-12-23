@@ -1,0 +1,7 @@
+build/
+__pycache__/
+*.so
+*.fwsc
+test/out/
+browser/hp.wasm
+browser/data.js

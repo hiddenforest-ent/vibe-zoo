@@ -1,0 +1,11 @@
+# For a copy on GitLab: puts the browser version on this project's GitLab Pages site
+pages:
+  image: alpine:3
+  script:
+    - mkdir -p public
+    - cp browser/index.html public/index.html
+    - cp -r app/web/words public/words
+  artifacts:
+    paths: [public]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

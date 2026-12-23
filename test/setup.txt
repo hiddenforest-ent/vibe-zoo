@@ -1,0 +1,33 @@
+# the setup screen, for the song and for one instrument
+tap PLAY
+wait 2300
+tap SEL
+wait 2300
+tap GLO
+wait 200
+expect page 1
+shot set1.png
+turn K1 2
+turn K2 1
+turn K3 4
+wait 100
+shot set2.png
+tap HOME
+wait 100
+press SEL
+wait 50
+press GLO
+wait 100
+release GLO
+release SEL
+wait 100
+expect page 1
+shot own1.png
+turn K1 2
+wait 100
+shot own2.png
+turn K3 1
+wait 100
+shot own3.png
+tap HOME
+wait 200

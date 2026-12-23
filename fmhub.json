@@ -1,0 +1,9 @@
+{
+  "what": "Dance music loops from seven animals: house, indie dance, tech house, techno, acid, funk and disco, and Latin tech house. Press play, add a bass, and you have a loop in a minute, always in key. Every step and sound can be edited. 48 clips.",
+  "kinds": ["groove"],
+  "displayname": "Vibe Zoo",
+  "author": "Hidden Forest",
+  "image": "docs/img/screen.png",
+  "color": "#FF6B5E",
+  "sounds": "own"
+}

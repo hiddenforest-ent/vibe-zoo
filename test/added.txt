@@ -1,0 +1,25 @@
+# playing over a loop: no question, and how to keep it
+tap PLAY
+wait 2300
+tap SEL
+wait 2300
+press SEL
+wait 500
+shot ad_none.png
+release SEL
+wait 200
+tapkey w2
+tapkey w4
+tapkey w5
+wait 4000
+shot ad_quiet.png
+press SEL
+wait 1500
+shot ad_have.png
+tap REC
+wait 200
+expect msg 6
+shot ad_added.png
+release SEL
+wait 100
+expect layers 3
