@@ -19,7 +19,7 @@ enum { B_DRUM, B_BASS, B_CHORD, B_LEAD, B_CANDY, B_SETUP, B_HOME, B_CLIPS, B_TRA
 enum { E_NEW, E_GROOVE, E_CHAR, E_K1, E_K2, E_K3, E_K4 };
 enum { M_STUT, M_ROLL, M_TAPE, M_BUILD, M_DROP, M_LOW, M_HIGH, M_ECHO, M_FILL, M_NOKICK, M_SIG, NM };
 enum { P_MAIN, P_SETUP, P_SHELF, P_KEEP, P_EDIT };
-enum { MSG_NONE, MSG_SPEED, MSG_SAVED, MSG_FULL, MSG_LEN, MSG_SOUND, MSG_ADDED, MSG_LATER, MSG_KNOB, MSG_GROOVE, MSG_NEW, MSG_VARY, MSG_BACK, MSG_REPLACED, MSG_KEY, MSG_LEVEL, MSG_PICK, MSG_BUSY, MSG_CHAR, MSG_WHO, MSG_UNDO, MSG_OWN, MSG_SCALE, MSG_CHORDS, MSG_SWAP, MSG_EDIT, MSG_LKEY, MSG_FULLSTEPS, MSG_RIFF, MSG_SNARE, MSG_REVERB, MSG_OCT, MSG_ENV, MSG_LAYER };      /* NEW, VARY and BACK: layer 5 is all of them */
+enum { MSG_NONE, MSG_SPEED, MSG_SAVED, MSG_FULL, MSG_LEN, MSG_SOUND, MSG_ADDED, MSG_LATER, MSG_KNOB, MSG_GROOVE, MSG_NEW, MSG_VARY, MSG_BACK, MSG_REPLACED, MSG_KEY, MSG_LEVEL, MSG_PICK, MSG_BUSY, MSG_CHAR, MSG_WHO, MSG_UNDO, MSG_OWN, MSG_SCALE, MSG_CHORDS, MSG_SWAP, MSG_EDIT, MSG_LKEY, MSG_FULLSTEPS, MSG_RIFF, MSG_SNARE, MSG_REVERB, MSG_OCT, MSG_ENV, MSG_LAYER, MSG_FXT, MSG_FXS };      /* NEW, VARY and BACK: layer 5 is all of them; FXT, FXS: an effect's timing and its strength */
 #define F_ABS 1                                  /* deg counts from the key, not the chord (a note somebody played) */
 #define F_CHORD 2                                /* the whole chord */
 #define F_FX 4                                   /* a sound effect, deg says which */
@@ -43,7 +43,7 @@ typedef struct {
 } loop_t;
 #define OLDL ((int)__builtin_offsetof(loop_t, face))
 typedef struct { float at; u8 type, a, b, c; } evt_t;                /* in a bar: 0..16 */
-enum { V_NOTE, V_KNOB, V_MOVE, V_MUTE, V_DMUTE };
+enum { V_NOTE, V_KNOB, V_MOVE, V_MUTE, V_DMUTE, V_FX };      /* V_FX: a: which effect, b: its timing + 8, c: its strength in %. A clip that has none plays them as they always were */
 #define NEV 96
 typedef struct { loop_t l; u16 ne, moves; evt_t e[NEV]; } bar_t;
 #define NCLIP 48                                 /* 16 to an animal's shelf, 48 in all */
@@ -297,6 +297,12 @@ static void vary_mel(int layer, mel_t *m, int f)
 static float st_len; static u32 st_at; static u8 st_mode; static float tape_v, tape_p;      /* stutter, tape stop and half speed */
 static u8 mine[NM], sig_face;                       /* effects the player has switched on: they stay until switched off, over clips too */
 static void do_move(int m, int on);
+/* What an effect key can be set to. Timing: 0 is the usual, each step up is twice as fast or half as long, each step down the other way.
+ * Strength: 10 to 100 %. set_*: what the player chose, which stays for the next time; cur_*: what plays, which can be a clip's */
+static i8 set_t[NM], cur_t[NM]; static u8 set_s[NM] = {100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100}, cur_s[NM] = {100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100};
+static u8 by_clip, fx_used, fx_off; static i8 fx_held = -1; static u32 on_n[NM], on_c, fx_t;      /* fx_held: the effect key that is down; on_n: the order the player switched them on in, 0: a clip did */
+static float halves(int v) { static const float H[9] = {8.f, 4.f, 2.f, 1.f, .5f, .25f, .125f, .0625f, .03125f}; return H[(v < -3 ? -3 : v > 5 ? 5 : v) + 3]; }
+static float fxs(int m) { return (float)cur_s[m] * .01f; }
 static u8 playing, page, held[NB], move_on[NM], move_want[NM], used_hold[NB], play_used, everplayed;
 static double ph; static u32 stepn; static float sr_now; static i32 disp[136];
 static u32 now_ms_f; static u32 btn_t[NB], key_t[16]; static double clockf;
@@ -423,7 +429,7 @@ static int fx_as(int f, int x)
 static int hop(int layer, u32 st)                   /* the moves that shift a line by octaves */
 {
     static const u8 H[8] = {0, 12, 0, 24, 12, 0, 12, 24}; if (layer != L_BASS && layer != L_LEAD) return 0;
-    if (CUR.face == C_SQUELCH) { if (move_on[M_SIG]) return H[st & 7]; if (st < low_to) return -12; } return 0;
+    if (CUR.face == C_SQUELCH) { if (move_on[M_SIG]) { static const u8 AT[8] = {0, 50, 0, 30, 90, 0, 70, 5}; return cur_s[M_SIG] > AT[st & 7] ? H[st & 7] : 0; } if (st < low_to) return -12; } return 0;
 }
 static void fire_note(int layer, const ev_t *e, u32 st, float vmul)
 {
@@ -443,7 +449,7 @@ static void live_event(int type, int a, int b, int c)
     if (!playing || !rec_on || rec.ne >= NEV) return;
     { evt_t *e = &rec.e[rec.ne]; e->at = (float)(ph - (double)(stepn / 16u * 16u)); if (e->at < 0) e->at = 0; if (e->at > 15.99f) e->at = 15.99f; e->type = (u8)type; e->a = (u8)a; e->b = (u8)b; e->c = (u8)c; rec.ne++; }
 }
-static void kick(float v) { drum_hit(D_KICK, v); duck = 1.f; }
+static void kick(float v) { drum_hit(D_KICK, v); duck = hitg; }
 static int note_kt;                                 /* semitones for the drum about to be hit */
 static float kbase[ND], kkf; static u16 kbent;
 static void hit(int d, float v) { if (d == D_KICK) kick(v); else drum_hit(d, v); }
@@ -475,7 +481,8 @@ static void bring_in(void)                          /* what waits, now */
     if (pprog) { memcpy(CUR.prog, nx.prog, 4); pprog = 0; } pend_any = 0;
 }
 static void moves_off(void) { memset(move_on, 0, sizeof move_on); memset(move_want, 0, sizeof move_want); memset(mine, 0, sizeof mine); st_mode = 0; }
-static void unclip(void) { int i; clip_play = clip_next = -1; for (i = 0; i < NM; i++) if (move_on[i] && !mine[i]) { if (i == M_DROP) move_on[i] = 0; else do_move(i, 0); } }
+static int players(int m) { return mine[m] || (m == M_BUILD && building && on_n[m]); }
+static void unclip(void) { int i; clip_play = clip_next = -1; for (i = 0; i < NM; i++) if (move_on[i] && !players(i)) { if (i == M_DROP) move_on[i] = 0; else do_move(i, 0); } }
 static void touch(int kind); static void un_clear(void); static i32 ukind;
 static int side(void) { return CUR.face == C_SSSVEN && S.groove ? 1 + (S.groove > 4) : CUR.has[L_DRUM] ? 1 + backbeat(&CUR.k) : 1; }      /* which techno: 1 minimal, 2 driving. From BLANK there is no snare until the player adds one */
 static void new_loop(int l, int kind)               /* 0 a small variation, 1 a fresh idea, -1 the one before */
@@ -624,8 +631,17 @@ static void kit_sync(void)                          /* work the drum kit out aga
     for (i = 0; i < ND * 4 + ND; i++) h = (h ^ p[i]) * 16777619u; h = (h ^ (u32)st) * 16777619u; if (k == kit_now && h == sum) return;
     kit_now = (u8)k; sum = h; kit_set(k, CUR.ksw, CUR.ktw, st); memcpy(kbase, KT, sizeof kbase); kkf = KP[0]; kbent = 0;
 }
-static void snapshot(bar_t *b) { int i; b->l = CUR; b->ne = 0; b->moves = 0; for (i = 0; i < NM; i++) if (move_on[i]) b->moves |= (u16)(1 << i); }
-static void take_bar(bar_t *b) { int i; keep_live(&b->l); CUR = b->l; for (i = 0; i < NM; i++) if ((b->moves >> i & 1) != move_on[i] && i != M_DROP && !mine[i]) do_move(i, b->moves >> i & 1); clip_ev = 0; }
+static void snapshot(bar_t *b)
+{
+    int i; b->l = CUR; b->ne = 0; b->moves = 0;
+    for (i = 0; i < NM; i++) if (move_on[i]) { b->moves |= (u16)(1 << i); if (cur_t[i] || cur_s[i] != 100) { evt_t *e = &b->e[b->ne++]; e->at = 0; e->type = V_FX; e->a = (u8)i; e->b = (u8)(cur_t[i] + 8); e->c = cur_s[i]; } }
+}
+static void take_bar(bar_t *b)
+{
+    int i; keep_live(&b->l); CUR = b->l; by_clip = 1;
+    for (i = 0; i < NM; i++) if (i != M_DROP && !players(i)) { cur_t[i] = 0; cur_s[i] = 100; if ((b->moves >> i & 1) != move_on[i]) do_move(i, b->moves >> i & 1); }
+    by_clip = 0; clip_ev = 0;
+}
 static void bar_line(void)
 {
     int i;
@@ -636,7 +652,7 @@ static void bar_line(void)
     if (gl_wait) { keep_live(&gl); CUR = gl; gl_wait = 0; layer_off(L_BASS); layer_off(L_CHORD); layer_off(L_LEAD); }
     if (pend_any) bring_in();
     if (face_next >= 0) go_face(face_next);
-    if (drop_wait) { if (drop_wait == 2) if (drop_reset || (drop_down && now_ms_f - drop_t >= HOLD_MS)) { knobs_back(10); drop_down = drop_reset = 0; } drop_wait = 0; if (building) land(); else drum_hit(D_CRASH, .6f); building = 0; buildp = 0; move_on[M_BUILD] = 0; move_on[M_DROP] = 0; for (i = 0; i < NM; i++) if (mine[i]) { mine[i] = move_want[i] = 0; do_move(i, 0); } for (i = 0; i < NL; i++) if (CUR.has[i]) CUR.mute[i] = 0; }
+    if (drop_wait) { if (drop_wait == 2) if (drop_reset || (drop_down && now_ms_f - drop_t >= HOLD_MS)) { knobs_back(10); drop_down = drop_reset = 0; } drop_wait = 0; hitg = fxs(M_DROP); if (building) land(); else drum_hit(D_CRASH, .6f); hitg = 1.f; building = 0; buildp = 0; move_on[M_BUILD] = 0; move_on[M_DROP] = 0; for (i = 0; i < NM; i++) if (mine[i]) { mine[i] = move_want[i] = 0; do_move(i, 0); } for (i = 0; i < NL; i++) if (CUR.has[i]) CUR.mute[i] = 0; }
     snapshot(&rec); rec_on = 1;
 }
 static void merge(void)                              /* ADD IT */
@@ -719,28 +735,59 @@ static void run_queued(u32 s)
 
 /* moves */
 #define RL 262144
-static float RG[2][RL]; static u32 rw; static float lag;
+static float RG[2][RL]; static u32 rw; static float lag, mixz, st_jl, st_jr; static i8 st_t; static u8 st_set;      /* st_t: the timing STUTTER or ROLL plays at now; st_set: it has been changed */
 static float step_samples(void) { return SR * 15.f / (float)CUR.bpm; }
+/* The timings there are. STUTTER: a beat down to a 16th of one (0: half a beat). ROLL ends on a quarter to a 32nd (0: an eighth). TAPE STOP
+ * takes a bar down to half a beat (0: half a bar), BUILD UP eight bars to one (0: four), a sweep the same (0: two), and ECHO comes back
+ * after 1, 3/4, 1/2 or 1/4 beat (0: 3/4). */
+static int fx_fit(int m, int t)
+{
+    static const i8 LO[NM] = {-1, -1, -1, -1, 0, -2, -2, -1}, HI[NM] = {3, 2, 2, 2, 0, 1, 1, 2}; int lo = LO[m], hi = HI[m];
+    if (m <= M_ROLL && step_samples() * 4.f > (float)RL) lo = 0; if (m == M_ECHO && step_samples() * 2.f > (float)(DLN - 4)) lo = 0; return t < lo ? lo : t > hi ? hi : t;
+}
+static int fx_timed(int m) { return m >= 0 && m < M_FILL && m != M_DROP; }
+static int fx_is_on(int m) { return move_want[m] ? move_want[m] == 1 : move_on[m]; }
+static int fx_target(void)                          /* the effect the octave buttons set: the one whose key is held, or else the last one the player switched on */
+{
+    int m, b = -1; if (fx_held >= 0) return fx_timed(fx_held) ? fx_held : -1;
+    for (m = 0; m < NM; m++) if (fx_timed(m) && on_n[m] && fx_is_on(m) && (b < 0 || on_n[m] > on_n[b])) b = m;
+    return b;
+}
+static void fx_put(int m)                           /* what the player set, into what plays */
+{
+    int t = fx_fit(m, set_t[m]); if (!move_on[m] || move_want[m] == 1 || (cur_t[m] == t && cur_s[m] == set_s[m])) return;
+    cur_t[m] = (i8)t; cur_s[m] = set_s[m]; if (m != M_BUILD && m != M_DROP) mine[m] = 1; live_event(V_FX, m, t + 8, set_s[m]);
+}
+static void fx_take(int m) { if (fx_is_on(m) && !on_n[m] && move_want[m] != 1) { set_t[m] = cur_t[m]; set_s[m] = cur_s[m]; if (m == M_SIG) sig_face = CUR.face; on_n[m] = ++on_c; } }      /* a clip's: the player's from here on, starting from how it is */
+static void fx_time(int m, int dir)
+{
+    int was, v; fx_take(m); was = fx_fit(m, set_t[m]); v = fx_fit(m, was + dir); set_t[m] = (i8)v; fx_put(m); if (fx_held == m) { fx_used = 1; drop_down = 0; }
+    say(MSG_FXT, m, (v + 8) | (v != was ? 0 : dir > 0 ? 16 : 32));
+}
+static void fx_strength(int m, int n) { int v; fx_take(m); v = set_s[m] + n * 5; set_s[m] = (u8)(v < 10 ? 10 : v > 100 ? 100 : v); fx_put(m); fx_used = 1; if (m == M_DROP) drop_down = drop_reset = 0; say(MSG_FXS, m, set_s[m]); }
+static void fx_back(void) { int m; for (m = 0; m < NM; m++) { set_t[m] = 0; set_s[m] = 100; if (on_n[m]) fx_put(m); } }
+static void fx_start(int m) { if (by_clip) { cur_t[m] = 0; cur_s[m] = 100; on_n[m] = 0; } else { cur_t[m] = (i8)fx_fit(m, set_t[m]); cur_s[m] = set_s[m]; if (cur_t[m] || cur_s[m] != 100) live_event(V_FX, m, cur_t[m] + 8, cur_s[m]); } }
 static void do_move(int m, int on)
 {
     if (on == move_on[m] && m != M_DROP) return;
-    if (m == M_DROP) { if (on) { drop_wait = 1; move_on[m] = 1; live_event(V_MOVE, m, 1, 0); } return; }
-    if (m == M_BUILD) { if (!on) { building = 0; buildp = 0; move_on[m] = 0; return; } building = 1; buildp = 0; move_on[m] = 1; live_event(V_MOVE, m, 1, 0); return; }
-    move_on[m] = (u8)on; live_event(V_MOVE, m, on, 0);
-    if (m == M_STUT || m == M_ROLL) { if (on) { st_len = step_samples() * 2.f; st_at = rw; st_mode = 1; } else st_mode = 0; }
+    if (m == M_DROP) { if (on) { drop_wait = 1; move_on[m] = 1; live_event(V_MOVE, m, 1, 0); fx_start(m); } return; }
+    if (m == M_BUILD) { if (!on) { building = 0; buildp = 0; move_on[m] = 0; return; } building = 1; buildp = 0; move_on[m] = 1; live_event(V_MOVE, m, 1, 0); fx_start(m); return; }
+    move_on[m] = (u8)on; live_event(V_MOVE, m, on, 0); if (on) { fx_start(m); if (m <= M_TAPE || m == M_SIG) mixz = -1.f; }
+    if (m == M_STUT || m == M_ROLL) { if (on) { st_len = step_samples() * 2.f; st_at = rw; st_mode = 1; st_t = cur_t[m]; st_set = st_t != 0; st_jl = st_jr = 0; } else st_mode = 0; }
     if (m == M_SIG && (CUR.face == C_STRETCH || !on)) { if (on) { tape_v = 1.f; tape_p = (float)(rw & (RL - 1)); lag = 0; st_mode = 3; } else if (st_mode == 3) st_mode = 0; }
     if (m == M_TAPE) { if (on) { tape_v = 1.f; tape_p = (float)(rw & (RL - 1)); st_mode = 2; } else st_mode = 0; }
 }
 EX(hp_move) void hp_move(int m, int down)
 {
     if (m < 0 || m >= NM) return;
+    if (down) { fx_held = (i8)m; fx_used = fx_off = 0; fx_t = now_ms_f; } else if (fx_held == m) { fx_held = -1; if (fx_off && !fx_used && playing && fx_is_on(m) && now_ms_f - fx_t <= 400) move_want[m] = 2; }      /* held to see or set its strength: that must not switch it off */
     if (!playing) { drop_down = 0; if (down && (m == M_FILL)) { drum_hit(D_SNARE, .7f); } return; }
-    if (m == M_BUILD) { if (down) { if (building) return; move_want[m] = 1; } return; }
+    if (m == M_BUILD) { if (down) { if (!on_n[m] || !building) on_n[m] = ++on_c; if (building) return; move_want[m] = 1; } return; }
     if (m == M_DROP) {
         if (down) { do_move(m, 1); drop_wait = 2; drop_down = 1; drop_reset = 0; drop_t = now_ms_f; }
         else if (drop_down) { drop_down = 0; if (now_ms_f - drop_t >= HOLD_MS) { if (drop_wait) drop_reset = 1; else knobs_back(10); } }
         return; }
-    if (down) move_want[m] = (u8)(move_want[m] == 1 || (move_on[m] && move_want[m] != 2) ? 2 : 1);      /* a tap on, a tap off */
+    if (down) { if (fx_is_on(m)) fx_off = 1; else { move_want[m] = 1; on_n[m] = ++on_c; } }      /* a tap on, a tap off, as the key is let go */
 }
 /* Two that would fight over the same sound swap: the ones that take over the tape, and the two sweeps, which together would leave nothing. */
 static int same_kind(int m) { return m == M_STUT || m == M_ROLL || m == M_TAPE || (m == M_SIG && CUR.face == C_STRETCH) ? 1 : m == M_LOW || m == M_HIGH ? 2 : 0; }
@@ -828,6 +875,7 @@ EX(hp_button) void hp_button(int b, int down)
         if (b == B_HOME && held[B_PLAY]) { S.bpmset = 0; CUR.bpm = GR[S.groove].bpm; used_hold[B_PLAY] = used_hold[b] = 1; say(MSG_SPEED, CUR.bpm, 0); return; }
         if (b == B_KEEP) { if (page == P_KEEP) finish_keep(); else if (live_n) { for (i = 0; i < live_n; i++) kept[i] = live[i]; kept_n = keep_pick = live_n; page = P_KEEP; keep_t = now_ms_f; } }
         else if ((b == B_SHORT || b == B_LONG) && held[B_SETUP]) { int v = rev_size() / 10 + (b == B_SHORT ? -1 : 1); v = v < 1 ? 1 : v > 10 ? 10 : v; used_hold[B_SETUP] = 1; CUR.rsz = (u8)v; say(MSG_REVERB, v * 10, 0); }
+        else if ((b == B_SHORT || b == B_LONG) && !oct_len() && fx_target() >= 0) fx_time(fx_target(), b == B_SHORT ? -1 : 1);      /* an effect is on: slower or faster */
         else if ((b == B_SHORT || b == B_LONG) && !oct_len()) { static const i8 LO[4] = {-1, -1, -2, -1}, HI[4] = {2, 1, 1, 1}; int l = S.sel - 1, v; if (l < 0) return;      /* the keys, up or down an octave, as far as the instrument still sounds good */
             v = CUR.oct[l] + (b == B_SHORT ? -1 : 1); v = v < LO[l] ? LO[l] : v > HI[l] ? HI[l] : v; if (v != CUR.oct[l]) for (i = 0; i < 16; i++) { note_off(100 + i); ks[i].sound = 0; } CUR.oct[l] = (i8)v; say(MSG_OCT, v, l + 1); if (!playing) taste_key(l + 1); }
         else if (b == B_SHORT || b == B_LONG) { int l = S.sel, n; for (i = 0; i < NL; i++) if (held[i]) { l = i; used_hold[i] = 1; S.sel = (u8)i; } n = CUR.len[l]; if (b == B_SHORT ? n > 4 : n < 64) n = b == B_SHORT ? n / 2 : n * 2; if (n != CUR.len[l]) { touch(60 + b); if (n > CUR.len[l]) longer(l, CUR.len[l], n); else if (CUR.full[l] < CUR.len[l]) CUR.full[l] = CUR.len[l]; } CUR.len[l] = (u8)n; CUR.own |= (u8)(1 << l | (l == L_BASS ? BYHAND : 0)); if (ebar >= nbars()) { ebar = 0; esel = -1; } if (l) layer_off(l); say(MSG_LEN, l, n); }
@@ -841,7 +889,7 @@ EX(hp_button) void hp_button(int b, int down)
     else if (b == B_STEPS) { if (page != P_EDIT) say(MSG_LATER, b, 0); else if (epage != EP_STEPS) { epage = EP_STEPS; esel = -1; say(MSG_EDIT, epage, 0); } else { ebar = (u8)((ebar + 1) % nbars()); esel = -1; } }
     else if (b == B_CLIPS && page == P_EDIT && snd_page()) own_keep(S.sel);
     else if (b == B_CLIPS) { store_waiting = 0; page = page == P_SHELF ? P_MAIN : P_SHELF; shelf_face = CUR.face; }
-    else if (b == B_HOME) { static u32 last; if (page == P_MAIN && now_ms_f - last < 500) { knobs_back(15); } last = now_ms_f; page = P_MAIN; store_waiting = 0; skey = 0; }
+    else if (b == B_HOME) { static u32 last; if (page == P_MAIN && now_ms_f - last < 500) { knobs_back(15); fx_back(); } last = now_ms_f; page = P_MAIN; store_waiting = 0; skey = 0; }
 }
 /* Busier and simpler: the same riff with notes filled in or thinned out, a few at a time. Nothing is lost: notes are put
  * aside, not deleted, so turning back gives exactly the riff there was. Answers 0 when it can go no further. */
@@ -960,6 +1008,7 @@ EX(hp_turn) void hp_turn(int e, int n, int fast)     /* a knob: n clicks; fast: 
         if (page == P_EDIT && epage == EP_ENV) { for (v = 1; v < NL; v++) if (held[v]) { used_hold[v] = 1; if (S.sel != v) edit_layer(v); env_turn(v, k == 2 ? E_SUS : ENVK[k], n); return; } }      /* on its own page, holding the instrument turns DECAY into SUSTAIN */
         if (k == 0) for (v = 0; v < NL; v++) if (held[v]) { hp_level(v, n * 2); return; }
         if (k) for (v = 1; v < NL; v++) if (held[v]) { static const u8 W[4] = {0, E_ATT, E_LEN, E_REL}; used_hold[v] = 1; S.sel = (u8)v; env_turn(v, W[k], n); say(MSG_ENV, v, W[k]); return; }      /* an instrument held: its attack, length and release */
+        if (fx_held >= 0 && !held[B_PLAY] && !held[0]) { fx_strength(fx_held, n); return; }      /* an effect's key held: how strong it is */
         if (held[B_PLAY] && k == 0) { v = CUR.bpm + n; CUR.bpm = (u16)(v < 60 ? 60 : v > 180 ? 180 : v); S.bpmset = 1; glide_n = 0; used_hold[B_PLAY] = 1; say(MSG_SPEED, CUR.bpm, 0); return; }
         if (page == P_EDIT) { edit_knob(k, n); return; }
         if (page == P_SETUP && skey) { u8 *q = &CUR.lkey[skey]; int ky, mj; if (k > 2) return; touch(70 + k); if (k == 2) { *q = *q ? 0 : (u8)(1 + CUR.key + 12 * (CUR.maj == 1 || CUR.maj == 4)); layer_off(skey); say(MSG_LKEY, skey, *q); return; }
@@ -969,11 +1018,12 @@ EX(hp_turn) void hp_turn(int e, int n, int fast)     /* a knob: n clicks; fast: 
         v = CUR.knob[k] + n * 3; CUR.knob[k] = (u8)(v < 0 ? 0 : v > 127 ? 127 : v); if (!k) CUR.bank |= 64; live_event(V_KNOB, k, CUR.knob[k], 0); say(MSG_KNOB, k, CUR.knob[k]); }
 }
 
-/* BUILD, a step at a time: buildp goes from 0 to 1 in four bars */
+/* BUILD, a step at a time: buildp goes from 0 to 1 in four bars, or in what the octave buttons made of them */
 static int bass_out(u32 s)                          /* where the bass steps aside */
 {
     switch (CUR.face) { case C_LEROY: return buildp > .75f; case C_STRETCH: return 0; case C_HUMPHREY: return (s * 7u & 15u) < (u32)(buildp * 17.f); case C_SSSVEN: return buildp > .25f; case C_SQUELCH: return buildp > .5f; case C_TOCO: return buildp > .6f; default: return buildp > .5f; }
 }
+static float build_inc(void) { return 1.f / 64.f / halves(cur_t[M_BUILD]); }
 static void build_step(u32 s)
 {
     int f = CUR.face; int dv = buildp < .25f ? 4 : buildp < .5f ? 2 : 1; float b = buildp; u32 on = s % (u32)dv == 0; int root = chord_at(s), g1 = (int)(step_samples() * 1.2f); use_key(0);
@@ -982,42 +1032,45 @@ static void build_step(u32 s)
     else if (f == C_STRETCH) { if (on) drum_hit(D_TOM, .4f + .5f * b); if (b > .25f && (s % 3 == 0 || (b > .6f && (s & 1)))) drum_hit(D_BELL, .35f + .5f * b); if (b > .75f) drum_hit(D_SNARE, .3f + .5f * b);
         if (!(s & 1)) note_on(L_CANDY, &PATCH[C_STRETCH][2][0], (float)(CUR.key + 36) + b * 24.f, .3f + .5f * b, (int)(step_samples() * 2.f), -1, 0); }
     else if (f == C_HUMPHREY) { if (on) note_on(L_CANDY, &PATCH[C_HUMPHREY][3][1], (float)(CUR.key + 60 + (b > .75f ? 7 : 0)), .5f + .45f * b, (int)(step_samples() * (dv > 1 ? 1.3f : .7f)), -1, 0); if (s % (u32)(dv * 2) == 0) drum_hit(D_CLAP, .3f + .5f * b); }
-    else if (f == C_SSSVEN) { if (b >= .2f && on) { note_on(L_CANDY, &FXP, 36, .55f + .45f * b, 0, -1, X_RUMBLE); duck = .6f; } }
+    else if (f == C_SSSVEN) { if (b >= .2f && on) { note_on(L_CANDY, &FXP, 36, .55f + .45f * b, 0, -1, X_RUMBLE); duck = .6f * hitg; } }
     else if (f == C_TOCO) { if (on) drum_hit(D_TOM, .4f + .55f * b); if (!(s & 3)) drum_hit(D_BELL, .5f + .4f * b); if (b > .5f && (s & 1)) drum_hit(D_SNAP, .3f + .5f * b);
         if (b > .5f && !(s & 7)) note_on(L_CANDY, &PATCH[C_TOCO][3][1], (float)(CUR.key + 72), .35f + .4f * b, (int)(step_samples() * (b > .75f ? 6.f : 3.f)), -1, 0); }
     else { if (on) drum_hit(D_SNARE, .25f + .45f * b); if (b > .5f && CUR.has[L_BASS] && !CUR.mute[L_BASS] && (b > .75f || !(s & 1))) { static const u8 U[8] = {0, 0, 7, 0, 4, 0, 7, 9}; ev_t e = {0}; e.deg = (i8)U[s & 7]; e.vel = (u8)(s & 2 ? 124 : 96); e.len = 3; fire_note(L_BASS, &e, s, 1.f); } }
-    buildp += 1.f / 64.f; if (buildp > 1.f) buildp = 1.f;
+    buildp += build_inc(); if (buildp > 1.f) buildp = 1.f;
 }
 /* the sequencer: everything that falls on step s */
 static void step(u32 s)
 {
-    int d, l, i, en = CUR.knob[0], bar0 = !(s & 15), f, alone; float hum;
+    int d, l, i, en = CUR.knob[0], bar0 = !(s & 15), f, alone; float hum, rest, w;
     if (bar0) bar_line();
-    en = CUR.knob[0]; moves_step(); run_queued(s); f = CUR.face; sig_on = move_on[M_SIG]; alone = sig_on && (f == C_TUSK || f == C_LEROY);
+    en = CUR.knob[0]; moves_step(); run_queued(s); f = CUR.face; sig_on = move_on[M_SIG]; alone = sig_on && (f == C_TUSK || f == C_LEROY); rest = alone ? 1.f - fxs(M_SIG) : 1.f;      /* rest: a solo that is not at full strength leaves the others in, quieter */
     if (!(s & 3)) bph = 0;
     if (glide_n) { CUR.bpm = (u16)((int)CUR.bpm + (bpm_to - (int)CUR.bpm) / glide_n); glide_n--; }
-    hush = drop_wait && f == C_HUMPHREY && (s & 15) >= 12; if (hush) { if (building) buildp += 1.f / 64.f; return; }
+    hush = drop_wait && f == C_HUMPHREY && (s & 15) >= 12; if (hush) { if (building) buildp += build_inc(); return; }
     if (s < solo_to) { if (!(s & 1)) { static const u8 R[2] = {0, 7}; int r = chord_at(s); if (r > 3) r -= 7; layer_off(L_BASS); note_on(L_BASS, &PATCH[C_STRETCH][0][1], (float)note_for(L_BASS, r + R[s >> 1 & 1]), 1.f, (int)(step_samples() * 1.6f), -1, 0); } return; }
-    if (CUR.has[L_DRUM] && !CUR.mute[L_DRUM] && !alone) {
+    if (CUR.has[L_DRUM] && !CUR.mute[L_DRUM] && !(alone && cur_s[M_SIG] == 100)) {
         int t = (int)(s % CUR.len[L_DRUM]), anyk = 0; for (i = 0; i < 48; i++) if (CUR.lk[i].v && CUR.lk[i].l == 0 && CUR.lk[i].s == t) anyk = 1;
         for (d = 0; d < ND; d++) { int v = CUR.k.v[d][t] & 127; if (!heard(&CUR, d, t) || (CUR.dmute >> d & 1)) continue;
-            if (d == D_KICK && ((building && !(f == C_SSSVEN && buildp < .2f) && !(f == C_STRETCH && buildp < .5f)) || move_on[M_NOKICK])) continue; if (building && buildp > .5f && (d == D_CLAP)) continue;
-            if (sig_on && f == C_TOCO && (d == D_CONGA || d == D_CONGLO || d == D_SNAP)) continue;
-            if (move_on[M_FILL] && (d == D_CLAP || d == D_CONGA || d == D_RIM)) continue;
-            hum = .94f + .06f * (float)ri(100) * .01f; if (anyk) { int o = lk_get(0, t, d << 4); if (o && !chance(o)) continue; note_kt = lk_get(0, t, 2 | d << 4); } drum_step(d, (float)v * (1.f / 127.f) * hum); }
+            w = rest;                               /* what an effect takes out stays in, quieter, as far as it is not at full strength */
+            if (d == D_KICK && building && !(f == C_SSSVEN && buildp < .2f) && !(f == C_STRETCH && buildp < .5f)) w *= 1.f - fxs(M_BUILD); if (d == D_KICK && move_on[M_NOKICK]) w *= 1.f - fxs(M_NOKICK);
+            if (building && buildp > .5f && (d == D_CLAP)) w *= 1.f - fxs(M_BUILD);
+            if (sig_on && f == C_TOCO && (d == D_CONGA || d == D_CONGLO || d == D_SNAP)) w *= 1.f - fxs(M_SIG);
+            if (move_on[M_FILL] && (d == D_CLAP || d == D_CONGA || d == D_RIM)) w *= 1.f - fxs(M_FILL);
+            if (w <= 0) continue;
+            hum = .94f + .06f * (float)ri(100) * .01f; if (anyk) { int o = lk_get(0, t, d << 4); if (o && !chance(o)) continue; note_kt = lk_get(0, t, 2 | d << 4); } hitg = w; drum_step(d, (float)v * (1.f / 127.f) * hum); hitg = 1.f; }
     }
-    if (sig_on && f == C_TOCO) { char c = CSOLO[s & 31]; int q = c == 'c' ? D_CONGA : c == 'l' ? D_CONGLO : c == 'b' ? D_SNAP : c == 't' ? D_TOM : 0; if (q) hit(q, .72f + .28f * (float)ri(100) * .01f); }
+    if (sig_on && f == C_TOCO) { char c = CSOLO[s & 31]; int q = c == 'c' ? D_CONGA : c == 'l' ? D_CONGLO : c == 'b' ? D_SNAP : c == 't' ? D_TOM : 0; if (q) { hitg = fxs(M_SIG); hit(q, .72f + .28f * (float)ri(100) * .01f); hitg = 1.f; } }
     if (move_on[M_FILL]) { static const u8 F[NC][16] = {{D_SNARE, 0, D_SNARE, D_SNARE, 0, D_SNARE, D_TOM, 0, D_SNARE, D_TOM, 0, D_CONGLO, D_SNARE, D_SNARE, D_SNARE, D_SNARE},
             {D_TOM, 0, D_TOM, D_SNARE, 0, D_TOM, D_BELL, 0, D_SNARE, D_SNARE, D_TOM, 0, D_TOM, D_TOM, D_SNARE, D_SNARE}, {D_CONGA, D_CONGA, 0, D_CONGLO, 0, D_RIM, D_CONGA, 0, D_CONGLO, 0, D_CONGA, D_CONGA, D_SNAP, D_CONGA, D_CONGLO, D_CLAP},
             {D_RIM, 0, 0, D_RIM, 0, 0, D_RIM, 0, D_TOM, 0, D_RIM, D_TOM, 0, D_RIM, D_TOM, D_CLAP}, {D_CLAP, 0, D_CLAP, 0, 0, D_CLAP, 0, D_CLAP, D_SNARE, D_CLAP, 0, D_CLAP, D_SNARE, D_CLAP, D_SNARE, D_CLAP},
             {D_SNARE, D_TOM, 0, D_SNARE, D_TOM, 0, D_CONGA, D_CONGLO, D_SNARE, 0, D_TOM, D_TOM, D_SNARE, D_SNARE, D_TOM, D_CONGLO},
-            {D_TOM, 0, D_TOM, D_SNAP, 0, D_TOM, D_CONGA, 0, D_SNAP, D_SNAP, D_CONGA, 0, D_TOM, D_TOM, D_TOM, D_CONGLO}}; int q = F[f][s & 15]; if (q) hit(q, .7f + .02f * (float)(s & 15)); }
-    if (building) build_step(s);
+            {D_TOM, 0, D_TOM, D_SNAP, 0, D_TOM, D_CONGA, 0, D_SNAP, D_SNAP, D_CONGA, 0, D_TOM, D_TOM, D_TOM, D_CONGLO}}; int q = F[f][s & 15]; if (q) { hitg = fxs(M_FILL); hit(q, .7f + .02f * (float)(s & 15)); hitg = 1.f; } }
+    if (building) { hitg = fxs(M_BUILD); build_step(s); hitg = 1.f; }
     if (sig_on && f == C_LEROY) { char c = SLAP[s >> 4 & 1][s & 15]; if (c != '.') { int r = chord_at(s); if (r > 3) r -= 7; layer_off(L_BASS); note_on(L_BASS, &PATCH[C_LEROY][0][1], (float)note_for(L_BASS, r + (c == 'o' ? 7 : c - '0')), (s & 3) ? .8f : 1.f, (int)(step_samples() * .8f), -1, 0); } }
-    for (l = 1; l < NL; l++) if (CUR.has[l] && !CUR.mute[l] && !(alone && (f == C_LEROY || (l != L_CHORD && l != L_LEAD))) && !(building && l == L_BASS && bass_out(s))) {
+    for (l = 1; l < NL; l++) if (CUR.has[l] && !CUR.mute[l] && !(alone && ((f == C_LEROY && l == L_BASS) || (cur_s[M_SIG] == 100 && (f == C_LEROY || (l != L_CHORD && l != L_LEAD))))) && !(building && l == L_BASS && cur_s[M_BUILD] == 100 && bass_out(s))) {
         const ev_t *e = CUR.m[l - 1].e[s % CUR.len[l]];
         { int t = (int)(s % CUR.len[l]), o = lk_get(l, t, 0); if (o && !chance(o)) continue; note_tone = (float)lk_get(l, t, 1) * .06f; }
-        for (i = 0; i < NP; i++) if (e[i].vel && !(e[i].fl & F_HID)) fire_note(l, &e[i], s, alone ? 1.12f : 1.f); note_tone = 0; }
+        for (i = 0; i < NP; i++) if (e[i].vel && !(e[i].fl & F_HID)) { int solo = alone && f == C_TUSK && (l == L_CHORD || l == L_LEAD); hitg = solo ? 1.f : building && l == L_BASS && bass_out(s) ? rest * (1.f - fxs(M_BUILD)) : rest; fire_note(l, &e[i], s, solo ? 1.12f : 1.f); hitg = 1.f; } note_tone = 0; }
     if (npn && !offer && s > plast_end + 16u) { for (i = 0, d = 0; i < 16; i++) d |= ks[i].down; if (!d) { offer = 1; offer_t = s; } }
     if (offer && s > offer_t + 64u) { offer = 0; npn = 0; }
 }
@@ -1027,7 +1080,7 @@ static void clip_events(void)
     if (clip_play < 0) return; c = &clips[clip_play]; if (!c->perf) return; b = &c->b[clip_bar];
     while (clip_ev < b->ne && b->e[clip_ev].at <= at + .02f) { evt_t *e = &b->e[clip_ev++];
         if (e->type == V_NOTE) { if (e->a == L_DRUM) hit(e->b & 15, .82f); else { ev_t n = {0}; n.deg = (i8)e->b; n.vel = 104; n.len = e->c; n.fl = (u8)(F_ABS | (e->a == L_CHORD ? F_CHORD : 0)); fire_note(e->a, &n, stepn, 1.f); } }
-        else if (e->type == V_KNOB) { if (e->a >= 4) set_level(e->a - 4, e->b); else CUR.knob[e->a & 3] = e->b; } else if (e->type == V_MOVE) { if (!mine[e->a]) do_move(e->a, e->b); } else if (e->type == V_MUTE) { int i; for (i = 0; i < NL; i++) CUR.mute[i] = e->a >> i & 1; }
+        else if (e->type == V_KNOB) { if (e->a >= 4) set_level(e->a - 4, e->b); else CUR.knob[e->a & 3] = e->b; } else if (e->type == V_MOVE) { if (e->a < NM && !players(e->a)) { by_clip = 1; do_move(e->a, e->b); by_clip = 0; } } else if (e->type == V_FX) { if (e->a < NM && !players(e->a)) { cur_t[e->a] = (i8)fx_fit(e->a, (e->b & 15) - 8); cur_s[e->a] = (u8)(e->c < 10 ? 10 : e->c > 100 ? 100 : e->c); } } else if (e->type == V_MUTE) { int i; for (i = 0; i < NL; i++) CUR.mute[i] = e->a >> i & 1; }
         else if (e->type == V_DMUTE) CUR.dmute = (u16)(e->a | e->b << 8); }
 }
 
@@ -1040,42 +1093,55 @@ EX(hp_right) float *hp_right(void) { return or_; }
 EX(hp_volume) void hp_volume(float v) { vol = v * v * 1.25f; }
 static float bl_[BK], br_[BK], bph = 1.f, bg = 1.f;               /* the bass on its own, and its pump: 0 on the beat, open again by the off-beat */
 static float lg[NL] = {1.f, 1.f, 1.f, 1.f, 1.f}, dc[2], hpc = 16.f;
+/* STUTTER and ROLL: the sample to play. Left alone the slices are whole samples long, as in every loop kept so far; once the timing was
+ * changed they are exact, and counted from where the effect began, so any speed falls on the beat */
+static void slice(u32 rel, int t, int set, float l, float r, float *a, float *b)
+{
+    u32 bs = (u32)st_len; int h; double p, o; float e = 1.f; if (bs < 64) bs = 64; h = !move_on[M_ROLL] ? 0 : rel > bs * 4u ? 2 : rel > bs * 2u ? 1 : 0;
+    p = set ? (double)st_len * (double)halves(t + h) : (double)(bs >> h); *a = l; *b = r; if ((double)rel < (set ? p : (double)bs)) return;
+    o = (double)rel - (set ? 0. : (double)bs); o -= p * (double)(u32)(o / p); if (o < 0) o = 0; if (o < 60.) e = (float)o / 60.f; else if (p - o < 60.) e = (float)(p - o) / 60.f; *a = RG[0][(u32)o & (RL - 1)] * e; *b = RG[1][(u32)o & (RL - 1)] * e;
+}
 static void seg(u32 n, u32 at)
 {
-    u32 i; int k, f = CUR.face, sg = playing && move_on[M_SIG]; float kn = CUR.knob[3] * (1.f / 64.f), up2 = kn > 1.f ? kn - 1.f : 0, all = up2 * up2 * .55f, dry = 1.f - .5f * up2 * up2, sp = (CUR.ech ? CUR.ech - 1 : CUR.knob[3]) * (1.f / 64.f), big = sig_on && f == C_TUSK ? 1.7f : 1.f, wet = kn * big, depth = (.22f + CUR.knob[2] * (1.f / 127.f) * .5f) * STYLE[who_of(&CUR, 0)].pump, kd = decay(.085f), *L = ol + at, *R = or_ + at;
+    u32 i; int k, f = CUR.face, sg = playing && move_on[M_SIG]; float kn = CUR.knob[3] * (1.f / 64.f), up2 = kn > 1.f ? kn - 1.f : 0, all = up2 * up2 * .55f, dry = 1.f - .5f * up2 * up2, sp = (CUR.ech ? CUR.ech - 1 : CUR.knob[3]) * (1.f / 64.f), sgs = fxs(M_SIG), big = sig_on && f == C_TUSK ? 1.f + .7f * sgs : 1.f, wet = kn * big, depth = (.22f + CUR.knob[2] * (1.f / 127.f) * .5f) * STYLE[who_of(&CUR, 0)].pump, kd = decay(.085f), *L = ol + at, *R = or_ + at;
     int pumped = playing && CUR.pump && CUR.has[L_BASS]; float bst = 1.f / (step_samples() * 2.f); if (pumped) { memset(bl_, 0, n * 4); memset(br_, 0, n * 4); }
+    float tape_d = 1.f / (step_samples() * 9.f * halves(cur_t[M_TAPE])), mixg = fxs(st_mode == 2 ? M_TAPE : st_mode == 3 ? M_SIG : move_on[M_ROLL] ? M_ROLL : M_STUT), ech = fxs(M_ECHO), ech_s = 3.f; static u32 ech_n;
     memset(dl_, 0, n * 4); memset(dr_, 0, n * 4); memset(ml, 0, n * 4); memset(mr, 0, n * 4); memset(sd, 0, n * 4); memset(srv_, 0, n * 4); memset(wl, 0, n * 4); memset(wr, 0, n * 4);
     kit_sync(); wob_hz = (float)CUR.bpm * (1.f / 30.f);
     { float ac = 0, am = 1.f, oth = 1.f, cu = 0; u32 st = stepn ? stepn - 1 : 0;           /* what the moves do to the sounds themselves */
-      if (f == C_SQUELCH) { if (building) ac = buildp * 2.7f; else if (playing && st < low_to) ac = -.5f; if (sg) ac = .8f; }
-      if (sg && f == C_HUMPHREY) { static const u8 H[16] = {1, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 0, 1, 1, 0, 1}; cu = 1.5f * sn(wrap((float)(st & 63) * (1.f / 3.f))) + .4f; am = H[st & 15] ? 1.25f : .12f; oth = .5f; }
+      if (f == C_SQUELCH) { if (building) ac = buildp * 2.7f * fxs(M_BUILD); else if (playing && st < low_to) ac = -.5f; if (sg) ac = .8f * sgs; }
+      if (sg && f == C_HUMPHREY) { static const u8 H[16] = {1, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 0, 1, 1, 0, 1}; cu = 1.5f * sn(wrap((float)(st & 63) * (1.f / 3.f))) + .4f; am = H[st & 15] ? 1.25f : .12f; oth = .5f; if (sgs < 1.f) { cu *= sgs; am = 1.f + (am - 1.f) * sgs; oth = 1.f - .5f * sgs; } }
       acid_open += (ac - acid_open) * (ac < acid_open - 1.f ? 1.f : .15f); lay_cut[L_BASS] += (cu - lay_cut[L_BASS]) * .2f; lay_amp[L_BASS] += (am - lay_amp[L_BASS]) * .5f; for (k = 2; k < NL; k++) lay_amp[k] += (oth - lay_amp[k]) * .2f;
       { float t = playing ? (float)(st & 127) * (1.f / 128.f) : 0; for (k = 1; k < NL; k++) { static const u8 AT[5] = {0, 0, 45, 90, 20}; wander[k] += ((playing ? sn(wrap(t + (float)AT[k] * .01f)) : 0) - wander[k]) * .02f; } }      /* eight bars round, each layer somewhere else on the way */
-      sigv += ((sg && f == C_SSSVEN ? 1.f : 0.f) - sigv) * (sg ? .0008f : .05f) * (float)n * (1.f / 64.f); }
+      sigv += ((sg && f == C_SSSVEN ? sgs : 0.f) - sigv) * (sg ? .0008f : .05f) * (float)n * (1.f / 64.f); }
     for (k = 0; k < NL; k++) lg[k] += (gain_of(k) - lg[k]) * .12f;
     drum_render(dl_, dr_, srv_, n, .5f * kn, all); for (i = 0; i < n; i++) { dl_[i] *= lg[0]; dr_[i] *= lg[0]; srv_[i] *= lg[0]; }
     for (k = 0; k < NV; k++) if (vo[k].on) voice_render(&vo[k], pumped && vo[k].layer == L_BASS ? bl_ : ml, pumped && vo[k].layer == L_BASS ? br_ : mr, sd, srv_, n, LEVEL[vo[k].layer] * lg[vo[k].layer], sp * big, wet, all);
-    if (move_on[M_ECHO]) for (i = 0; i < n; i++) sd[i] += (dl_[i] + dr_[i] + ml[i] + mr[i]) * .38f;
-    echo(sd, wl, wr, n, step_samples() * 3.f, move_on[M_ECHO] ? .72f : .3f + .16f * sp); room(srv_, wl, wr, n, rev_size());
-    { float t = CUR.knob[1] * (1.f / 127.f), a = t < .47f ? 170.f * ex2(t * (1.f / .47f) * 6.7f) : 18000.f, b = t > .53f ? 24.f * ex2((t - .53f) * (1.f / .47f) * 6.6f) : 16.f; svc_t c, h; float x, bp, hp, lo, bs = 1.f / (step_samples() * 32.f);
-      swl += move_on[M_LOW] ? -(float)n * bs : (float)n * bs * 24.f; swl = clampf(swl, 0, 1); swh += move_on[M_HIGH] ? (float)n * bs : -(float)n * bs * 24.f; swh = clampf(swh, 0, 1);
-      { float s = 200.f * ex2(swl * 6.5f), g = 20.f * ex2(swh * 6.9f), u = building ? 20.f * ex2(buildp * 4.9f * STYLE[f].climb) : 16.f; if (building && f == C_SSSVEN) { float z = 16000.f * ex2(-buildp * 5.6f); if (z < a) a = z; } if (sigv > .01f) { float z = 18000.f * ex2(-sigv * 2.3f); if (z < a) a = z; z = 30.f * ex2(sigv * 6.4f); if (z > b) b = z; } if (swl < 1 && s < a) a = s; if (g > b && swh > 0) b = g; if (u > b) b = u; }
+    if (move_on[M_ECHO]) for (i = 0; i < n; i++) sd[i] += (dl_[i] + dr_[i] + ml[i] + mr[i]) * (.38f * ech);
+    { static const u8 ES[4] = {4, 3, 2, 1}; if (move_on[M_ECHO]) ech_n = (u32)(i32)(step_samples() * 32.f); else ech_n = ech_n > n ? ech_n - n : 0; if (ech_n) ech_s = (float)ES[fx_fit(M_ECHO, cur_t[M_ECHO]) + 1]; }      /* what still rings when it goes off rings out as it was */
+    { float fb = .3f + .16f * sp; echo(sd, wl, wr, n, step_samples() * ech_s, move_on[M_ECHO] ? .72f - (.72f - fb) * (1.f - ech) : fb); }
+    room(srv_, wl, wr, n, rev_size());
+    { float t = CUR.knob[1] * (1.f / 127.f), a = t < .47f ? 170.f * ex2(t * (1.f / .47f) * 6.7f) : 18000.f, b = t > .53f ? 24.f * ex2((t - .53f) * (1.f / .47f) * 6.6f) : 16.f; svc_t c, h; float x, bp, hp, lo, bs = 1.f / (step_samples() * 32.f), bl = bs / halves(cur_t[M_LOW]), bh = bs / halves(cur_t[M_HIGH]);
+      swl += move_on[M_LOW] ? -(float)n * bl : (float)n * bs * 24.f; swl = clampf(swl, 0, 1); swh += move_on[M_HIGH] ? (float)n * bh : -(float)n * bs * 24.f; swh = clampf(swh, 0, 1);
+      { float s = 200.f * ex2((swl + (1.f - swl) * (1.f - fxs(M_LOW))) * 6.5f), g = 20.f * ex2(swh * 6.9f * fxs(M_HIGH)), u = building ? 20.f * ex2(buildp * 4.9f * STYLE[f].climb * fxs(M_BUILD)) : 16.f; if (building && f == C_SSSVEN) { float z = 16000.f * ex2(-buildp * 5.6f * fxs(M_BUILD)); if (z < a) a = z; } if (sigv > .01f) { float z = 18000.f * ex2(-sigv * 2.3f); if (z < a) a = z; z = 30.f * ex2(sigv * 6.4f); if (z > b) b = z; } if (swl < 1 && s < a) a = s; if (g > b && swh > 0) b = g; if (u > b) b = u; }
       lpc += (a - lpc) * .08f; hpc += (b - hpc) * .08f; svc(&c, lpc, .95f); svc(&h, hpc, .95f);
-      for (i = 0; i < n; i++) { float g = 1.f - depth * duck, l, r, p; duck *= kd;
-        l = dl_[i] * .62f + (ml[i] * dry + wl[i] * .8f) * g; r = dr_[i] * .62f + (mr[i] * dry + wr[i] * .8f) * g; if (pumped) { float t = bph * bph * (3.f - 2.f * bph); bph += bst; if (bph > 1.f) bph = 1.f; bg += (t * t - bg) * .012f; l += bl_[i] * bg; r += br_[i] * bg; } dc[0] += (l - dc[0]) * .0012f; l -= dc[0]; dc[1] += (r - dc[1]) * .0012f; r -= dc[1]; if (move_on[M_ECHO]) { l = l * .75f; r = r * .75f; }
+      for (i = 0; i < n; i++) { float g = 1.f - depth * duck, l, r, p, dl, dr; duck *= kd;
+        l = dl_[i] * .62f + (ml[i] * dry + wl[i] * .8f) * g; r = dr_[i] * .62f + (mr[i] * dry + wr[i] * .8f) * g; if (pumped) { float t = bph * bph * (3.f - 2.f * bph); bph += bst; if (bph > 1.f) bph = 1.f; bg += (t * t - bg) * .012f; l += bl_[i] * bg; r += br_[i] * bg; } dc[0] += (l - dc[0]) * .0012f; l -= dc[0]; dc[1] += (r - dc[1]) * .0012f; r -= dc[1]; if (move_on[M_ECHO]) { l *= 1.f - .25f * ech; r *= 1.f - .25f * ech; }
         if (sigv > .003f) { static float C[2][64]; static u32 cp; float h1 = noise() * sigv * .16f; l += h1; r += h1; h1 = l + C[0][cp & 63] * .86f * sigv; C[0][cp & 63] = h1; l = h1 * (1.f - .5f * sigv); h1 = r + C[1][(cp + 9) & 63] * .86f * sigv; C[1][cp & 63] = h1; r = h1 * (1.f - .5f * sigv); cp++; }
         hushg += ((hush ? 0.f : 1.f) - hushg) * .02f; l *= hushg; r *= hushg;
         if (lpc < 17000.f) { svr(&fl[0], &c, l, &l, &bp, &hp); svr(&fl[1], &c, r, &r, &bp, &hp); }
         if (hpc > 18.f) { svr(&fh[0], &h, l, &lo, &bp, &x); l = x; svr(&fh[1], &h, r, &lo, &bp, &x); r = x; }
+        dl = l; dr = r;
         if (st_mode == 1) {             /* catch the next slice as it goes by, then repeat it; ROLL halves it as it goes */
-            u32 sl = (u32)st_len, rel = rw - st_at, o; float e = 1.f; if (sl < 64) sl = 64;
-            if (rel < sl) { RG[0][rel] = l; RG[1][rel] = r; }
-            else { if (move_on[M_ROLL]) sl = rel > sl * 4u ? sl / 4u : rel > sl * 2u ? sl / 2u : sl; o = (rel - (u32)st_len) % sl; if (o < 60) e = (float)o / 60.f; else if (sl - o < 60) e = (float)(sl - o) / 60.f; l = RG[0][o] * e; r = RG[1][o] * e; } }
+            u32 rel = rw - st_at; int t = cur_t[move_on[M_ROLL] ? M_ROLL : M_STUT]; float a, b, c, d; if (rel < RL && (float)rel < st_len * 2.f + 64.f) { RG[0][rel] = l; RG[1][rel] = r; }      /* a whole beat, so that it can get slower later */
+            if (t != st_t) { slice(rel, st_t, st_set, l, r, &a, &b); slice(rel, t, 1, l, r, &c, &d); st_jl += a - c; st_jr += b - d; st_t = (i8)t; st_set = 1; }      /* another speed: from where it would be by now, and without a click */
+            slice(rel, t, st_set, dl, dr, &l, &r); if (st_set) { l += st_jl; r += st_jr; st_jl *= .97f; st_jr *= .97f; if (st_jl * st_jl + st_jr * st_jr < 1e-12f) st_jl = st_jr = 0; } }
         else if (st_mode == 3) { u32 q = (u32)tape_p; float fr = tape_p - (float)q; RG[0][rw & (RL - 1)] = l; RG[1][rw & (RL - 1)] = r;       /* half speed, a stretched tape; it skips a whole bar when it falls too far behind */
             l = RG[0][q & (RL - 1)] * (1 - fr) + RG[0][(q + 1) & (RL - 1)] * fr; r = RG[1][q & (RL - 1)] * (1 - fr) + RG[1][(q + 1) & (RL - 1)] * fr;
             tape_p += tape_v; lag += 1.f - tape_v; if (tape_v > .5f) { tape_v -= 1.f / (step_samples() * 4.f); if (tape_v < .5f) tape_v = .5f; } { float bar = step_samples() * 16.f; if (lag > bar && lag > (float)RL * .4f) { lag -= bar; tape_p += bar; } } if (tape_p >= RL) tape_p -= RL; }
-        else if (st_mode == 2) { u32 q = (u32)tape_p; float fr = tape_p - (float)q; RG[0][rw & (RL - 1)] = l; RG[1][rw & (RL - 1)] = r; l = RG[0][q & (RL - 1)] * (1 - fr) + RG[0][(q + 1) & (RL - 1)] * fr; r = RG[1][q & (RL - 1)] * (1 - fr) + RG[1][(q + 1) & (RL - 1)] * fr; tape_p += tape_v; if (tape_p >= RL) tape_p -= RL; tape_v -= 1.f / (step_samples() * 9.f); if (tape_v < 0) { tape_v = 0; } l *= clampf(tape_v * 5.f, 0, 1); r *= clampf(tape_v * 5.f, 0, 1); }
+        else if (st_mode == 2) { u32 q = (u32)tape_p; float fr = tape_p - (float)q; RG[0][rw & (RL - 1)] = l; RG[1][rw & (RL - 1)] = r; l = RG[0][q & (RL - 1)] * (1 - fr) + RG[0][(q + 1) & (RL - 1)] * fr; r = RG[1][q & (RL - 1)] * (1 - fr) + RG[1][(q + 1) & (RL - 1)] * fr; tape_p += tape_v; if (tape_p >= RL) tape_p -= RL; tape_v -= tape_d; if (tape_v < 0) { tape_v = 0; } l *= clampf(tape_v * 5.f, 0, 1); r *= clampf(tape_v * 5.f, 0, 1); }
         else { RG[0][rw & (RL - 1)] = l; RG[1][rw & (RL - 1)] = r; }
+        if (st_mode) { if (mixz < 0) mixz = mixg; else if (mixz != mixg) { mixz += (mixg - mixz) * .002f; if (mixz - mixg < .002f && mixg - mixz < .002f) mixz = mixg; } if (mixz < 1.f) { l = dl + (l - dl) * mixz; r = dr + (r - dr) * mixz; } }      /* its strength: how much of the music stays */
         rw++; l *= .92f; r *= .92f; p = l < 0 ? -l : l; { float q = r < 0 ? -r : r; if (q > p) p = q; } p = p > .82f ? .82f / p : 1.f; lim += p < lim ? (p - lim) * .06f : (p - lim) * .00012f; l = sat(l * lim * 1.06f); r = sat(r * lim * 1.06f);
         L[i] = l * vol; R[i] = r * vol; } }
     kick_env *= ex2(-(float)n * ISR * 9.f);
@@ -1129,6 +1195,7 @@ EX(hp_disp) i32 *hp_disp(void)
     for (i = 0; i < NL; i++) { d[8 + i] = CUR.len[i]; d[13 + i] = CUR.has[i] | CUR.mute[i] << 1 | (pend[i] ? 4 : 0); d[18 + i] = who_of(&CUR, i) * 4 + patch_of(i); d[53 + i] = level_of(i); }
     for (i = 0; i < 4; i++) d[23 + i] = CUR.knob[i];
     d[122] = rev_size(); d[123] = held[B_HOME] ? 3 : held[B_SETUP] ? 2 : oct_len(); d[125] = CUR.sty; d[126] = CUR.bank; { int l = S.sel; const patch_t *p; for (i = 1; i < NL; i++) if (held[i]) l = i; if (l) { p = pt(l); d[128] = (i32)(p->a * 1000.f + .5f); d[129] = (i32)(p->hold * 1000.f + .5f); d[130] = (i32)(p->d * 1000.f + .5f); d[131] = (i32)(p->s * 100.f + .5f); d[132] = (i32)(p->r * 1000.f + .5f); d[133] = CUR.snd[l - 1][5]; } }      /* the envelope, in ms and % */
+    { int m = fx_target(); d[134] = m < 0 ? 0 : (m + 1) | (fx_fit(m, on_n[m] ? set_t[m] : fx_is_on(m) ? cur_t[m] : set_t[m]) + 8) << 8; m = fx_held; d[135] = m < 0 ? 0 : (m + 1) | (fx_is_on(m) && !on_n[m] ? cur_s[m] : set_s[m]) << 8 | (now_ms_f - fx_t > 400 ? 1 << 16 : 0); }      /* the effect the octave buttons set, with its timing + 8; the one whose key is held, with its strength */
     d[124] = S.sel ? CUR.oct[S.sel - 1] : 0; d[27] = CUR.bpm; d[28] = CUR.key; d[29] = CUR.maj == 1 || CUR.maj == 4; d[110] = CUR.maj; d[30] = S.groove; d[31] = msg; d[32] = msg_a; d[33] = msg_b; d[34] = (i32)(now_ms_f - msg_t);
     d[35] = offer ? plast_layer + 1 : 0; d[36] = keep_pick | kept_n << 8; d[37] = (i32)(kick_env * 1000.f); d[38] = (i32)(buildp * 1000.f) | (building ? 1 << 16 : 0) | (drop_wait ? 1 << 17 : 0); d[39] = clip_play < 0 || clips[clip_play].face != shelf_face ? 255 : clips[clip_play].pos;
     { u32 mv = 0; for (i = 0; i < NM; i++) if ((move_on[i] && move_want[i] != 2) || move_want[i] == 1) mv |= 1u << i; d[42] = (i32)mv; } d[43] = (i32)((ph - (double)(i32)ph) * 1000.); d[44] = CUR.dmute; d[45] = GR[S.groove].bpm; d[46] = any; d[47] = store_waiting; d[48] = live_n; d[49] = S.stored; d[50] = (i32)hn[S.sel]; d[58] = mixed_keys();
@@ -1190,6 +1257,7 @@ EX(hp_loaded) int hp_loaded(void)                    /* after the page put bytes
     return ok;
 }
 EX(hp_heard) int hp_heard(int d, int t) { return heard(&CUR, d & 15, t & 63) && !(CUR.dmute >> (d & 15) & 1); }      /* for the tests */
+EX(hp_fx) float hp_fx(int q, int m) { m = m < 0 || m >= NM ? 0 : m; return q == 0 ? cur_t[m] : q == 1 ? cur_s[m] : q == 2 ? set_t[m] : q == 3 ? set_s[m] : q == 4 ? swl : q == 5 ? swh : q == 6 ? tape_v : q == 8 ? dl_time * 2.f / step_samples() : mine[m]; }      /* for the tests: what an effect is set to */
 EX(hp_patch_name) const char *hp_patch_name(int l, int p) { int f = (p >> 2) % NC; if (p >= 300) return PATCH3[(l - 1) & 3][p & 3].name; if (p >= 200) return l == L_CHORD ? DEEP_DUB.name : HYPNO_PING.name; if (l && p < 100) { int i = NEW2[f][(l - 1) & 3][p & 3]; if (i) return PATCH2[i - 1].name; if (p == C_SSSVEN * 4 && l == L_CHORD) return DEEP_DUB.name; } p %= 100; f = (p >> 2) % NC; return l ? PATCH[f][(l - 1) & 3][p & 3].name : f == C_SSSVEN && p & 2 ? KIT4[p & 1].name : KIT[f][p & 1].name; }      /* p: animal times 4, plus which; 100 more for the first set, 200 for what came between, 300 for Squelch's third */
 EX(hp_stop) void hp_stop(void) { if (playing) stop(); }
 #ifndef __wasm__

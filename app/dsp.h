@@ -75,13 +75,14 @@ static const float DPAN[ND] = {0, 0, 0, 0, .18f, .18f, -.25f, -.35f, .4f, -.3f, 
 static const float DLEV[ND] = {.9f, .6f, .86f, .62f, .56f, .54f, .32f, .36f, .36f, .42f, .4f, .4f, .2f, .5f, .5f, .6f};
 static const float DREV[ND] = {0, 0, .22f, .15f, .02f, .05f, .08f, .05f, .08f, .3f, .2f, .15f, .15f, .15f, .3f, .3f};
 static float kick_env;                          /* for the pump and the picture */
+static float hitg = 1.f;                         /* how loud what is struck now comes out: an effect that is not at full strength turns it down */
 static void drum_hit(int d, float v)
 {
     drum_t *x = &dr[d]; int i;
     if (d == D_HAT) dr[D_OPEN].v *= .15f;
-    x->on = 1; x->t = 0; x->v = v; x->e = x->e2 = 1.f; x->ph = 0; x->ph2 = 0;
+    x->on = 1; x->t = 0; x->v = v * hitg; x->e = x->e2 = 1.f; x->ph = 0; x->ph2 = 0;
     if (d != D_HAT && d != D_OPEN) { x->f.a = x->f.b = x->g.a = x->g.b = 0; for (i = 0; i < 6; i++) x->mp[i] = 0; }
-    if (d == D_KICK) kick_env = 1.f;
+    if (d == D_KICK) kick_env = hitg;
 }
 static const float METAL[6] = {245.f, 306.f, 384.f, 522.f, 659.f, 821.f};
 static inline float metal(u32 *p, const u32 *k)            /* six squares */
@@ -242,7 +243,7 @@ static voice_t *note_on(int layer, const patch_t *p, float midi, float vel, int 
     v->on = 1; v->layer = (u8)layer; v->p = p; v->f = v->tf = hz(midi); v->vel = vel; v->gate = gate; v->tag = tag; v->age = ++vage;
     v->fe = v->ie = 1.f; v->atk = 1; v->fx = (u8)fx; v->seed = vage * 2654435761u + 1u;
     for (i = 0; i < (int)(sizeof v->ph / sizeof *v->ph); i++) { v->ph[i] = p->type == T_SAW ? turns((noise() + 1.f) * .499f) : 0; }
-    v->tone = note_tone; v->trim = trim_of(p);
+    v->tone = note_tone; v->trim = trim_of(p) * hitg;
     if (p->full > .9f) v->min = (i32)((p->a + p->hold) * SR) + 32;
     return v;
 }

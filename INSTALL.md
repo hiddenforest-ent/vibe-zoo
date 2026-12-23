@@ -22,6 +22,9 @@ You need the FM-1, charged, a USB cable that carries data (some only charge), an
 2. In M-Flasher, choose **Install firmware** and pick that file. Don't unplug anything until it says it is done.
 3. Start the FM-1. You see the Hidden Forest leaf, then the seven animals. Press **PLAY/STOP**.
 
+**Switching off:** wait about 10 seconds after the last thing you changed. Vibe Zoo saves by itself, and switching off in the
+middle of a save can stop M-Flasher from connecting later. If that happens, see "If something goes wrong" below.
+
 Updating to a later version works the same way and keeps your clips.
 
 **What happens to old saves:** Vibe Zoo saves in the same part of the memory as other firmwares, and slowly writes over what
@@ -34,6 +37,11 @@ saved with it. Your Vibe Zoo clips are lost.
 
 ## If something goes wrong
 
+- **M-Flasher won't connect and says "two reads of the flash differ":** a likely reason is that the FM-1 was switched off in the
+  middle of a save. Saving again usually puts it right, and Vibe Zoo does that by itself shortly after every start:
+  1. Start the FM-1 normally, leave it on for 15 seconds and switch it off. Then connect it again while holding **REC**.
+  2. If that doesn't help, start it again and press **PLAY/STOP**. Turn **ALGORITHM** one click and wait 15 seconds, three
+     times in all. Switch it off and connect it again.
 - M-Flasher talks to the chip itself, so it usually works when the firmware does not start.
 - The Firmware Hub's [rescue page](https://thefirmwarehub.com/tools/rescue/) goes through every case.
 - Then open an issue here. Say which chip your FM-1 has, which version you installed and what was on it before.

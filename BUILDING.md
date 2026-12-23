@@ -26,8 +26,9 @@ fm1-base checks the SDK's files by their SHA-256. Never replace them with others
 pictures of the screen; the other `.txt` files work the same way.
 
 `test/mk.sh` builds the engine alone (gcc, numpy). Then, in `test/`: `python3 fm1.py`, `more.py`, `added.py`, `build.py`,
-`fit.py`, `foreign.py`, `riffs.py`; `python3 same.py e_FM1 1 6` compares it with the browser's engine it was ported from
-(`test/ref/`). `test/asan.sh 1 2 3` lets random hands loose on the whole firmware.
+`fit.py`, `foreign.py`, `riffs.py`, `fx.py`, `start.py`; `python3 same.py e_FM1 1 6` compares it with the browser's engine it was ported from
+(`test/ref/`). `test/asan.sh 1 2 3` lets random hands loose on the whole firmware, and `test/cut.c` cuts the
+power in the middle of saves.
 
 ## What is where
 

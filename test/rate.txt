@@ -1,0 +1,57 @@
+# the effect keys' settings on the screen: OCT- and OCT+ for the timing, a knob while the key is held for the strength
+turn PRESET 1
+tap PLAY
+wait 4000
+tapkey b0
+wait 1700
+shot fx0.png
+tap OCT+
+wait 700
+shot fx1.png
+tap OCT+
+tap OCT+
+tap OCT+
+wait 150
+shot fx2.png
+tapkey b3
+wait 1800
+shot fx3.png
+tap OCT-
+wait 700
+shot fx4.png
+tapkey b4
+wait 3500
+key b6 down
+wait 1700
+shot fx5.png
+turn K2 -6
+wait 200
+shot fx6.png
+tap OCT-
+wait 700
+shot fx7.png
+key b6 up
+wait 1700
+shot fx8.png
+key b8 down
+wait 1700
+shot fx9.png
+key b8 up
+wait 300
+tapkey b6
+tapkey b10
+wait 1500
+shot fx10.png
+tapkey b8
+key b10 down
+turn K1 -3
+wait 200
+shot fx11.png
+key b10 up
+tapkey b10
+wait 1500
+tap SEL
+wait 1300
+tap OCT+
+wait 150
+expect octave 1

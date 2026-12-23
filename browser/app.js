@@ -180,7 +180,11 @@ const SLOT = [0, 1, 2, 4, 5, 7, 8, 9, 11, 12, 14];      // the upper keys: each 
 const make = (home, label, name) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.setAttribute('aria-label', name || label.toLowerCase()); $(home).append(b); return b; };
 const place = (b, i, half) => { b.style.setProperty('--i', i); b.style.setProperty('--j', i - half * 8); b.style.setProperty('--half', half); };
 const btn = BUTTONS.map((t, i) => { const b = make(i > 11 ? '#oct' : '#btns', t); if (PRINT[i] !== t) b.dataset.p = PRINT[i]; b.style.setProperty('--c', LC[i] || '#ffe52e'); press(b, () => { sendClicks(); send('hp_button', i, 1); }, () => { sendClicks(); send('hp_button', i, 0); }, i < 5 && ((n, side) => side ? send('hp_turn', NEW, n, 0) : send('hp_level', i, n))); return b; });
-const mov = MOVES.map((t, i) => { const b = make('#moves', t), s = SLOT[i]; place(b, s + .5, s > 7 ? 1 : 0); press(b, () => send('hp_move', i, 1), () => send('hp_move', i, 0)); return b; });      // a tap on, a tap off; BUILD and DROP end by themselves. Letting go matters only for DROP
+const timed = i => i < 8 && i !== 4;
+const fxDrag = (i, slow) => (n, side) => { if (!side) { const k = slow(n); if (k) send('hp_turn', K1, k, 0); } else if (timed(i)) { const o = n > 0 ? 13 : 12; send('hp_button', o, 1); send('hp_button', o, 0); } };
+const mov = MOVES.map((t, i) => { const b = make('#moves', t), s = SLOT[i]; place(b, s + .5, s > 7 ? 1 : 0); let part = 0; press(b, () => { part = 0; send('hp_move', i, 1); }, () => send('hp_move', i, 0), fxDrag(i, n => { part += n / 2; const k = Math.trunc(part); part -= k; return k; })); return b; });      // a tap on, a tap off as you let go; BUILD and DROP end by themselves. While a key is held the knobs set its strength and OCT its speed. A mouse cannot hold one thing and turn another, so dragging the key does both: up and down strength, sideways speed
+const moveName = m => m === 10 ? CAST[d[59]].sig : m === 3 ? 'BUILD UP' : MOVES[m];
+const timing = (m, v) => (m === 7 ? ['1 BEAT', '¾ BEAT', '½ BEAT', '¼ BEAT'][v + 1] : m < 2 ? ['1 BEAT', '½ BEAT', '¼ BEAT', '⅛ BEAT', '1/16 BEAT', '1/32 BEAT'][v + 1 + 2 * m] : ['8 BARS', '4 BARS', '2 BARS', '1 BAR', '½ BAR', '1 BEAT', '½ BEAT'][v + (m === 2 ? 4 : m === 3 ? 1 : 2)]) || '';      // how an effect's timing is said, from what the engine calls it
 const key = Array.from({ length: 16 }, (_, i) => { const b = make('#keys', '', 'key ' + (i + 1)); b.dataset.k = i; place(b, i, i >> 3); return b; });
 const keysDown = new Map();
 { // white keys: slide a finger along them to run up and down
@@ -228,14 +232,15 @@ function lights() {
   if (held >= 0) { L[0] = 'WHO PLAYS'; L[1] = held ? 'SOUND' : 'DRUM KIT'; L[2] = d[13 + held] & 5 ? 'NEW RIFF' : ADD[held]; L[3] = 'LEVEL'; if (ed && ep === 5 && held) [L[3], L[4], L[5], L[6]] = editKnobs(5, held, 0, 1); else if (held) { L[4] = 'ATTACK'; L[5] = 'LENGTH'; L[6] = 'RELEASE'; } }
   else if (ed) { L[0] = 'PAGE'; L[1] = sel ? 'SOUND' : 'DRUM KIT'; L[2] = 'BUSY'; [L[3], L[4], L[5], L[6]] = editKnobs(ep, sel, touching); }
   else if (page === 1) { L[3] = 'KEY'; L[4] = 'A OR B'; L[5] = d[85] ? 'FOLLOW' : 'SPEED'; if (d[85]) L[6] = ''; }
-  [charEl, grooveEl, newEl, ...live].forEach((k, i) => { const t = L[i], own = held >= 0 ? held > 0 || i < 4 : ed ? true : page === 1 && i > 2, c = own ? held >= 0 ? LC[held] : ed ? LC[sel] : '#ffe52e' : ''; if (k._t !== t + c) { k._t = t + c; k.lastChild.textContent = t; k.setAttribute('aria-label', t.toLowerCase()); k.classList.toggle('mine', own && !!t); k.style.setProperty('--h1', c); } });
-  if (btn[12]._m !== d[123]) { btn[12]._m = d[123]; [['OCTAVE -', 'OCTAVE +'], ['SHORTER', 'LONGER'], ['REVERB -', 'REVERB +'], ['UNDO', 'REDO']][d[123]].forEach((t, i) => { const b = btn[12 + i]; b.textContent = t; b.setAttribute('aria-label', ['keys an octave down', 'keys an octave up', 'shorter loop', 'longer loop', 'smaller reverb', 'bigger reverb', 'undo', 'redo'][d[123] * 2 + i]); }); }
-  for (const e of [btn[12], btn[13]]) if (e._c !== (d[123] > 1 ? 9 : hue)) { e._c = d[123] > 1 ? 9 : hue; e.style.setProperty('--c', LC[e._c] || '#fff3e2'); }
+  const fxh = held < 0 && d[135] >> 16 & 1; if (fxh) L[3] = L[4] = L[5] = L[6] = 'STRENGTH';      // an effect's key is held
+  [charEl, grooveEl, newEl, ...live].forEach((k, i) => { const t = L[i], own = fxh && i > 2 || (held >= 0 ? held > 0 || i < 4 : ed ? true : page === 1 && i > 2), c = own ? fxh && i > 2 ? '#ffe52e' : held >= 0 ? LC[held] : ed ? LC[sel] : '#ffe52e' : ''; if (k._t !== t + c) { k._t = t + c; k.lastChild.textContent = t; k.setAttribute('aria-label', t.toLowerCase()); k.classList.toggle('mine', own && !!t); k.style.setProperty('--h1', c); } });
+  const oc = d[123] || (d[134] ? 4 : 0); if (btn[12]._m !== oc) { btn[12]._m = oc; [['OCTAVE -', 'OCTAVE +'], ['SHORTER', 'LONGER'], ['REVERB -', 'REVERB +'], ['UNDO', 'REDO'], ['SLOWER', 'FASTER']][oc].forEach((t, i) => { const b = btn[12 + i]; b.textContent = t; b.setAttribute('aria-label', ['keys an octave down', 'keys an octave up', 'shorter loop', 'longer loop', 'smaller reverb', 'bigger reverb', 'undo', 'redo', 'effect slower', 'effect faster'][oc * 2 + i]); }); }
+  for (const e of [btn[12], btn[13]]) if (e._c !== (oc > 1 ? 9 : hue)) { e._c = oc > 1 ? 9 : hue; e.style.setProperty('--c', LC[e._c] || '#fff3e2'); }
   if (mov._f !== d[59]) { mov._f = d[59]; mov[10].textContent = CAST[d[59]].sig; mov[10].setAttribute('aria-label', CAST[d[59]].sig.toLowerCase()); }
   mov.forEach((b, i) => { const on = !!(d[42] >> i & 1); if (b._ap !== on) { b._ap = on; b.setAttribute('aria-pressed', on); } lamp(b, 'on', on); });
   if (key._sel !== sel + page * 8) { key._sel = sel + page * 8; $('#keys').style.setProperty('--c', page === 2 || page === 3 ? '#ffe52e' : LC[sel]); key.forEach((k, i) => k.setAttribute('aria-label', page === 2 ? 'clip ' + (i + 1) : page === 4 ? 'step or key ' + (i + 1) : sel ? 'key ' + (i + 1) : drumName(i))); }
   key.forEach((b, i) => { lamp(b, 'on', !!(d[6] >> i & 1)); lamp(b, 'gl', !!(d[7] >> i & 1)); lamp(b, 'no', page === 0 && sel === 0 && !!(d[44] >> i & 1)); });
-  live.forEach((k, i) => { const v = ed ? ep === 1 || ep === 2 || (ep === 4 && i < 3) ? d[116 + i] + 64 : 64 : d[23 + i]; if (k._v !== v) { k._v = v; turnKnob(k, (v / 127 - .5) * 270); k.setAttribute('aria-valuenow', v); } });
+  live.forEach((k, i) => { let v = ed ? ep === 1 || ep === 2 || (ep === 4 && i < 3) ? d[116 + i] + 64 : 64 : d[23 + i]; if (fxh) v = (d[135] >> 8 & 255) * 1.27; if (k._v !== v) { k._v = v; turnKnob(k, (v / 127 - .5) * 270); k.setAttribute('aria-valuenow', v); } });
   if (volEl._v !== volume) { volEl._v = volume; turnKnob(volEl, (volume / 100 - .5) * 270); volEl.setAttribute('aria-valuenow', volume); }
 }
 
@@ -337,10 +342,13 @@ function message(now) {                              // words only answer someth
   const [m, a, b, age] = d.slice(31, 35), t = now / 160, sign = soundSign(now);
   if (sign) { wavy(sign, null, 134, 30, '#fff', 3, t); if (trouble) box(0, 180, 240, 18, 0, INK), text(trouble.slice(0, 48), 120, 192, 11, '#fff'); return; }
   if (d[35]) { if (now % 700 < 520) wavy('ADD IT?', null, 148, 38, LC[d[35] - 1], 3, t); return; }
-  if (!m || age > (m === 5 ? 1500 : 1100)) return;
+  if (!m || age > (m === 5 ? 1500 : 1100)) {          // what the effect that is on is set to, and the one whose key is held
+    const f = d[135], q = (f & 255) - 1, h = f >> 16 & 1, on = (d[134] & 255) - 1, pill = (s, y) => { g.font = '800 14px "Barlow Condensed","Avenir Next Condensed","Arial Narrow",Arial,sans-serif'; const w = Math.ceil(g.measureText(s).width) + 18; box(120 - w / 2, y, w, 19, 9, '#0e0b14'); text(s, 120, y + 14.5, 14, '#ffe52e'); };
+    if (h) pill(timed(q) ? 'DRAG KEY: UP/DOWN %, SIDEWAYS SPEED' : 'DRAG KEY UP OR DOWN', 132); if (h) pill(`${moveName(q)} ${f >> 8 & 255}%`, 154); if (on >= 0) pill(`${moveName(on)} ${timing(on, (d[134] >> 8 & 255) - 8)}`, 176); return; }
   const big = (x, c = "#ffe52e", z = 32) => wavy(x, null, 156, z, c, 3, t);
   if (m === 32) { const v = d[133]; box(24, 62, 192, 92, 10, '#0e0b14e0'); envCurve(36, 76, 168, 66, LC[a]); big(b === 0 ? 'ATTACK ' + ms(d[128]) : b === 4 ? 'RELEASE ' + ms(d[132]) : 'LENGTH ' + (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v), LC[a], 28); }
   const all = LC[a] || '#fff';                         // 5: every part at once
+  if (m === 34 || m === 35) { wavy(moveName(a), null, 122, 24, '#fff', 2, t); if (m === 34) big(b & 48 && age < 500 ? b & 16 ? 'FASTEST' : 'SLOWEST' : timing(a, (b & 15) - 8), '#ffe52e', 34); else { big(b + '%', '#ffe52e', 28); box(30, 187, 180, 12, 6, INK); box(33, 190, 174 * b / 100, 6, 3, '#ffe52e'); } }
   if (m === 33) big(LAYERS[a] + (b ? ' ON' : ' OFF'), b ? LC[a] : '#fff');
   if (m === 1) big(a + ' BPM'); else if (m === 2) big('SAVED'); else if (m === 4) big(BARS(b), LC[a]); else if (m === 5) big(soundName(a, b), LC[a], 28);
   else if (m === 6) big('ADDED', LC[a]); else if (m === 7) big(a === 8 ? 'TRACKS: LATER' : 'HOLD TO EDIT', '#fff', 26);

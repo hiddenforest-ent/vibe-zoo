@@ -72,12 +72,12 @@ void app_panic(void) { quiet = 1; }
 static const char *const P_BTN[NB] = {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY/STOP", "REC", "OCT-", "OCT+"}, *const P_BLACK[11] = {"OP1", "OP2", "OP3", "OP4", "OP5", "OP6", "PIT", "GLO", "MONO", "POLY", ""},
     *const P_TURN[7] = {"ALGORITHM", "PRESETS", "SELECT", "KNOB1", "KNOB2", "KNOB3", "KNOB4"};      /* in the engine's order */
 static char used[28]; static uint32_t used_t;              /* what was pressed or turned last, with the button held under it: "SEL + KNOB2" */
+static struct { uint32_t held_t; uint32_t btn, keys; int32_t clicks; uint32_t click_t; uint32_t turns; int32_t fx; } in;      /* fx: the black key that is down, plus one */
 static void use(uint32_t held, const char *what)
 {
-    uint32_t k; char *o = used, *e = used + sizeof used - 1; const char *h = 0, *q; used_t = plat_ms(); for (k = 0; k < NB && !h; k++) if (held >> k & 1u) h = P_BTN[k];
+    uint32_t k; char *o = used, *e = used + sizeof used - 1; const char *h = 0, *q; used_t = plat_ms(); for (k = 0; k < NB && !h; k++) if (held >> k & 1u) h = P_BTN[k]; if (!h && in.fx && *P_BLACK[in.fx - 1] && what != P_BLACK[in.fx - 1]) h = P_BLACK[in.fx - 1];
     for (q = h ? h : ""; *q && o < e; ) *o++ = *q++; for (q = h && *what ? " + " : ""; *q && o < e; ) *o++ = *q++; for (q = what; *q && o < e; ) *o++ = *q++; *o = 0;
 }
-static struct { uint32_t held_t; uint32_t btn, keys; int32_t clicks; uint32_t click_t; uint32_t turns; } in;
 static void spun(void)                                     /* what ALGORITHM was turned, now */
 {
     if (in.clicks) use(in.btn, P_TURN[HPE_NEW]); if (in.clicks >= 3) q_put(Q_TURN, HPE_NEW, 1, 1); else if (in.clicks < 0) q_put(Q_TURN, HPE_NEW, -1, 0); else while (in.clicks-- > 0) q_put(Q_TURN, HPE_NEW, 1, 0);
@@ -92,7 +92,7 @@ static void input(void)
     if (!(in.btn & 31u)) in.held_t = now;
     ch = keys ^ in.keys;
     for (k = 0; k < 16u; k++) if (ch >> WK[k] & 1u) { if (keys >> WK[k] & 1u) use(in.btn, ""); if (q_put(Q_KEY, (int)k, (int)(keys >> WK[k] & 1u), 0)) in.keys ^= 1u << WK[k]; }
-    for (k = 0; k < 11u; k++) if (ch >> BK[k] & 1u) { if (keys >> BK[k] & 1u) use(0, P_BLACK[k]); if (q_put(Q_MOVE, (int)k, (int)(keys >> BK[k] & 1u), 0)) in.keys ^= 1u << BK[k]; }
+    for (k = 0; k < 11u; k++) if (ch >> BK[k] & 1u) { if (keys >> BK[k] & 1u) { in.fx = 0; use(0, P_BLACK[k]); } if (q_put(Q_MOVE, (int)k, (int)(keys >> BK[k] & 1u), 0)) { in.keys ^= 1u << BK[k]; in.fx = in.keys >> BK[k] & 1u ? (int32_t)k + 1 : in.fx == (int32_t)k + 1 ? 0 : in.fx; } }
     if ((e = plat_enc(EN_SELECT)) != 0) { use(btn, P_TURN[HPE_CHAR]); q_put(Q_TURN, HPE_CHAR, e > 0 ? 1 : -1, 0); in.turns++; }
     if ((e = plat_enc(EN_PRESET)) != 0) { use(btn, P_TURN[HPE_GROOVE]); q_put(Q_TURN, HPE_GROOVE, e > 0 ? 1 : -1, 0); in.turns++; }
     for (k = 0; k < 4u; k++) if ((e = plat_enc(EN_K1 + (int)k)) != 0) { use(btn, P_TURN[HPE_K1 + k]); q_put(Q_TURN, HPE_K1 + (int)k, hp_disp()[3] == 1 ? e > 0 ? 1 : -1 : (int)clamp(e, -40, 40), 0); in.turns++; }
@@ -124,6 +124,13 @@ static const struct { const char *name, *style, *sig; uint32_t acc, back; const 
     {"LEROY", "FUNK / DISCO", "SLAP SOLO", 0xffe52e, 0xcdbdf2, {"MIRROR LAKE", "ROLLER RINK", "VELVET ROPE", "GOLD LAM\x05", "TAXI HOME", "SEQUIN STORM", "MOON BOOTS", "BROKEN HEEL"}},
     {"TOCO", "LATIN TECH HOUSE", "CONGA SOLO", 0xff9a2e, 0xa6e3dc, {"MANGO STAND", "LOUD SHIRT", "ROOFTOP", "HOT PAVEMENT", "STREET PARADE", "LAST FERRY", "BEACH BUS", "CONGA LINE"}}};
 static const char *const MOVE[11] = {"STUTTER", "ROLL", "TAPE STOP", "BUILD UP", "DROP!", "LOW SWEEP", "HIGH SWEEP", "ECHO", "FILL", "NO KICK", ""};
+/* how an effect's timing is said, from what the engine calls it */
+static const char *timing(int32_t m, int32_t v)
+{
+    static const char *const BEATS[7] = {"8 BARS", "4 BARS", "2 BARS", "1 BAR", "1/2 BAR", "1 BEAT", "1/2 BEAT"}, *const PART[6] = {"1 BEAT", "1/2 BEAT", "1/4 BEAT", "1/8 BEAT", "1/16 BEAT", "1/32 BEAT"}, *const ECHO_[4] = {"1 BEAT", "3/4 BEAT", "1/2 BEAT", "1/4 BEAT"};
+    return m == 7 ? ECHO_[clamp(v + 1, 0, 3)] : m < 2 ? PART[clamp(v + 1 + 2 * m, 0, 5)] : BEATS[clamp(v + (m == 2 ? 4 : m == 3 ? 1 : 2), 0, 6)];
+}
+static const char *move_name(int32_t m);
 static const char *groove_name(int32_t f, int32_t g) { return g ? CAST[f].groove[g - 1] : "BLANK"; }
 static const char *const SCALE[6] = {"minor", "major", "dorian", "phrygian", "mixolydian", "harmonic minor"};
 static const uint8_t SEMI[6][7] = {{0, 2, 3, 5, 7, 8, 10}, {0, 2, 4, 5, 7, 9, 11}, {0, 2, 3, 5, 7, 9, 10}, {0, 1, 3, 5, 7, 8, 10}, {0, 2, 4, 5, 7, 9, 10}, {0, 2, 3, 5, 7, 8, 11}};
@@ -254,6 +261,7 @@ static void env_draw(uint32_t rgb)
     for (i = 0; i <= env_w; i++) { int32_t a = env_y[i], b = i ? env_y[i - 1] : env_t + env_h, lo = a < b ? a : b, hi = a > b ? a : b; rect(env_x + i, hi, 1, env_t + env_h - hi, in_); rect(env_x + i - 1, lo - 1, 3, hi - lo + 3, rgb); }
     for (j = 0; j < 4; j++) box(env_k[j][0] - r, env_k[j][1] - r, 2 * r + 1, 2 * r + 1, r, 0xffffff);
 }
+static const char *move_name(int32_t m) { return m == 10 ? CAST[d[59]].sig : MOVE[clamp(m, 0, 9)]; }
 static int32_t held_(void) { int32_t i; for (i = 0; i < 5; i++) if (in.btn >> i & 1u) return i; return -1; }
 static int32_t peek(void) { return plat_ms() - in.held_t > 400u ? held_() : -1; }      /* an instrument held for longer than a tap */
 static int touching(void) { static const uint8_t WK[16] = PLAT_WHITE_KEYS; int i; for (i = 0; i < 16; i++) if (in.keys >> WK[i] & 1u) return 1; return 0; }
@@ -262,7 +270,7 @@ static void message(uint32_t now)                          /* words only answer 
     int32_t m = d[31], a = d[32], b = d[33], age = d[34]; uint32_t c = a >= 0 && a < 5 ? LC[a] : C_YEL; char s[32], *o;
     if ((int32_t)(note_until - now) > 0) { rect(0, 140, 240, 54, C_INK); mid(&F_MID, 120, note_b[0] ? 136 : 148, note_a, 0xffffff); mid(&F_SM, 120, 170, note_b, C_YEL); return; }
     if (!m || age > (m == 5 ? 1500 : 1100)) return;
-    if (m != 33 && m != 32 && m != 14 && m != 25 && (uint32_t)age + 1500u > now - used_t) cap(m == 15 || m == 8 ? 151 : d[3] ? 120 : clamp(74 + text_wide(&F_SM, used) / 2, 120, 160), m == 15 ? 106 : m == 8 ? 122 : m == 18 ? 88 : m == 19 ? 58 : 136 - up_, used);
+    if (m != 33 && m != 32 && m != 14 && m != 25 && (uint32_t)age + 1500u > now - used_t) cap(m == 15 || m == 8 || m == 38 || m == 39 ? 151 : d[3] ? 120 : clamp(74 + text_wide(&F_SM, used) / 2, 120, 160), m == 15 || m == 38 || m == 39 ? 106 : m == 8 ? 122 : m == 18 ? 88 : m == 19 ? 58 : 136 - up_, used);
     switch (m) {
     case 1: cat(num(s, a), " BPM"); big(s, 154, C_YEL); break;
     case 2: big("SAVED", 154, C_YEL); break;
@@ -297,6 +305,8 @@ static void message(uint32_t now)                          /* words only answer 
     case 35: cat(cat(s, LAYER[a]), b ? " ON" : " OFF"); big(s, 154, b ? c : 0xffffffu); break;
     case 36: cat(cat(s, drum_name(a & 15)), b == 2 ? "" : b ? " ON" : " OFF"); big(s, 154, b ? LC[0] : 0xffffffu); break;
     case 37: { static const char *const U[5] = {"PRESS PLAY/STOP", "NOTHING TO KEEP YET", "NO OCTAVES ON DRUMS", "KNOBS RESET", "PLAY SOMETHING FIRST"}; big(U[a % 5], 154, 0xffffff); break; }
+    case 38: { const char *v = b & 48 && d[34] < 500 ? b & 16 ? a < 2 ? "FASTEST" : "SHORTEST" : a < 2 ? "SLOWEST" : "LONGEST" : timing(a, (b & 15) - 8); int w = text_wide(&F_BIG, v) <= 156; box(68, 126, 166, 70, 12, 0x0e0b14); mid(&F_SM, 151, 129, move_name(a), 0xffffff); mid(w ? &F_BIG : &F_MID, 151, w ? 150 : 156, v, C_YEL); break; }
+    case 39: box(68, 126, 166, 70, 12, 0x0e0b14); mid(&F_SM, 151, 127, move_name(a), 0xffffff); cat(num(cat(s, "STRENGTH "), b), "%"); mid(&F_SM, 151, 147, s, C_YEL); box(74, 174, 154, 18, 9, 0x3a3348); box(78, 178, 146 * b / 100, 12, 6, C_YEL); break;
     case 33: big("NOT SAVED", 154, 0xffffff); break;
     default: break;
     }
@@ -352,6 +362,9 @@ static void page_main(uint32_t now)
         box(x + 7, 217, 30, 13, 3, on ? 0xffffffu : 0xa49bb5u); mid(&F_XS, x + 22, 217, P_BTN[i], C_INK);             /* the name printed on its button, so it can be found */
         if (h & 1) for (k = 0; k < n; k++) rect(x + 22 - n * (sz + 2) / 2 + k * (sz + 2) + 1, 232, sz, 4, !on ? 0x6d6480u : d[0] && at / cell == k ? 0xffffffu : C_INK);
     }
+    if (!d[31] || d[34] >= 1100) {                          /* an effect is on: what sets its timing; and while its key is held, what sets its strength */
+        int32_t h = d[135] >> 16 & 1; if (h) { cat(num(cat(t, "STRENGTH "), d[135] >> 8 & 255), "%"); box(12, 176, 216, 21, 9, 0x0e0b14); cap(42, 178, "KNOB1"); mid(&F_SM, 146, 176, t, C_YEL); if (!d[134]) { box(62, 152, 116, 21, 9, 0x0e0b14); mid(&F_SM, 120, 152, move_name((d[135] & 255) - 1), 0xffffff); } cap(151, 128, P_BLACK[(d[135] & 255) - 1]); }
+        if (d[134]) { int32_t m = (d[134] & 255) - 1, y = h ? 152 : 176; cat(cat(cat(t, move_name(m)), " "), timing(m, (d[134] >> 8 & 255) - 8)); box(4, y, 232, 21, 9, 0x0e0b14); cap(28, y + 2, "OCT-"); mid(text_wide(&F_SM, t) > 134 ? &F_XS : &F_SM, 120, y + (text_wide(&F_SM, t) > 134 ? 3 : 0), t, C_YEL); cap(212, y + 2, "OCT+"); } }
     message(now);
 }
 static void page_setup(void)

@@ -8,6 +8,7 @@
 #define key_t keyt_
 #include "../app/hp.c"
 #ifdef HP_FM1
+float t_fx(int q, int m) { return q == 0 ? cur_t[m] : q == 1 ? cur_s[m] : q == 2 ? set_t[m] : q == 3 ? set_s[m] : q == 4 ? swl : q == 5 ? swh : q == 6 ? tape_v : q == 7 ? st_sl : q == 8 ? dl_time * 2.f / step_samples() : mine[m]; }      /* for fx.py: what an effect is set to */
 u8 fl_m[OB_N][OBJ_B]; int fl_n[OB_N], fl_fail, fl_writes, par_on;
 /* irq_on: the sound breaks in at every point where it may, and presses things while it is there */
 int irq_on, in_irq, irq_n; static u32 ir = 7; static u32 irr(u32 n) { ir = ir * 1664525u + 1013904223u; return (ir >> 12) % n; }

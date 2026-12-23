@@ -18,7 +18,7 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
-      - run: mkdir site && cp browser/index.html site/ && cp -r app/web/words site/words
+      - run: mkdir site && cp browser/index.html docs/img/social.png site/ && cp -r app/web/words site/words
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site

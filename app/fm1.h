@@ -68,6 +68,9 @@ static int kit_put(int f, const kit_t *k) { int i; if (kits_i[f]) { h_free(&kits
 static int kit_get(int f, kit_t *k) { const hp_ent *e; if (!kits_i[f]) return 0; e = &kits_e[kits_i[f] - 1]; return unpack(kits_m + e->off, e->len, 0, 0, (u8 *)k, sizeof *k) == sizeof *k; }
 
 /* ---- bars of live play, and clips */
+/* BAR_LEN is two bytes short: the last event's b and c are not kept (the head is padded to a multiple of four). Saved clips and older
+ * versions count on that length, so it stays, and a bar now ends in an event that says nothing (V_LAST). In a clip from before that, what
+ * the last one was is worked out in bar_tail: a note or a knob without its value is left out */
 #define BAR_HEAD ((u32)(sizeof(loop_t) + 4))
 #define BAR_LEN(b) (BAR_HEAD + (u32)(b)->ne * (u32)sizeof(evt_t))
 static bar_t rb[2] POOL; static u8 rbi; static volatile u8 rdone; static u8 live_gen;     /* the bar being recorded, and the one just finished */
@@ -88,7 +91,9 @@ static u8 bar_key(const loop_t *l) { return (u8)(l->key | l->maj << 4 | (own_key
 
 static void live_add(void)                       /* the bar just finished, packed */
 {
-    bar_t *b = &rb[rbi ^ 1]; u8 gen = live_gen, key = bar_key(&b->l); u32 n = pack((const u8 *)b, BAR_LEN(b), 0, 0, io, sizeof io, work_h), f; int i, j, at = -1;
+    bar_t *b = &rb[rbi ^ 1]; u8 gen = live_gen, key = bar_key(&b->l); u32 n, f; int i, j, at = -1;
+    if (b->ne && b->ne < NEV && b->e[b->ne - 1].type != V_LAST) { evt_t *e = &b->e[b->ne++]; memset(e, 0, sizeof *e); e->at = 15.99f; e->type = V_LAST; }
+    n = pack((const u8 *)b, BAR_LEN(b), 0, 0, io, sizeof io, work_h);
     for (;;) {                                   /* bars nobody needs any more make room */
         f = hpx_lock(); { u8 L[4], K_[4]; int ln = live_n, kn = page == P_KEEP || keep_req ? kept_n : 0; memcpy(L, live_s, 4); memcpy(K_, kept_s, 4); hpx_unlock(f);
             for (i = 0; i < NBE; i++) if (bars_e[i].len) { for (j = 0; j < ln; j++) if (L[j] == i) break; if (j < ln) continue; for (j = 0; j < kn; j++) if (K_[j] == i) break; if (j == kn) h_free(&barh, i); } }
@@ -107,19 +112,24 @@ static int clip_read(int i)                      /* a saved clip into io: how lo
     if (w > (u32)n) { if (n != OBJ_B || h->second < 1 || h->second > NSEC || hpx_load(OB_SEC - 1 + h->second, io + OBJ_B, OBJ_B) != (int)(w - OBJ_B)) return 0; }
     return (int)w;
 }
+static void bar_tail(bar_t *b)
+{
+    evt_t *e; if (!b->ne || b->ne > NEV) return; e = &b->e[b->ne - 1]; e->b = e->c = 0;
+    if (e->type == V_KNOB || e->type == V_DMUTE) e->c = 1; else if (e->type == V_MOVE) e->b = e->a == M_BUILD || e->a == M_DROP;
+}
 static int bar_ok(const bar_t *b, u32 n)         /* nothing in it can lead the sequencer astray */
 {
     const loop_t *l = &b->l; int i, j, k; if (n < BAR_HEAD || b->ne > NEV || n != BAR_LEN(b) || !good(l)) return 0;
     for (i = 0; i < NL; i++) if (l->full[i] > 64) return 0;
     for (i = 0; i < 4; i++) { if (l->prog[i] > 6 || l->knob[i] > 127) return 0; for (j = 0; j < NS; j++) for (k = 0; k < NP; k++) if (l->m[i].e[j][k].deg > 90 || l->m[i].e[j][k].deg < -90) return 0; }
-    for (i = 0; i < b->ne; i++) { const evt_t *e = &b->e[i]; if (!(e->at >= 0 && e->at < 16.f) || (e->type == V_NOTE && (e->a >= NL || (i8)e->b > 90 || (i8)e->b < -90)) || (e->type == V_KNOB && (e->a > 8 || e->b > 127)) || (e->type == V_MOVE && e->a >= NM)) return 0; }
+    for (i = 0; i < b->ne; i++) { const evt_t *e = &b->e[i]; if (!(e->at >= 0 && e->at < 16.f) || (e->type == V_NOTE && (e->a >= NL || (i8)e->b > 90 || (i8)e->b < -90)) || (e->type == V_KNOB && (e->a > 8 || e->b > 127)) || (e->type == V_MOVE && e->a >= NM) || (e->type == V_FX && (e->a >= NM || e->b > 15 || e->c > 100))) return 0; }
     return 1;
 }
 static void clip_get(int c, int b)               /* bar b of clip c, ready for the next bar line */
 {
     const ch_t *h = (const ch_t *)io; bar_t *t = &pb[pbi ^ 1]; u32 f, at = sizeof *h, n = 0; int k;
     if (clip_read(c) && b < h->bars) { for (k = 0; k < b; k++) at += h->len[k];
-        n = unpack(io + at, h->len[b], b ? (const u8 *)&pb[pbi] : 0, b ? BAR_LEN(&pb[pbi]) : 0, (u8 *)t, sizeof *t); if (!bar_ok(t, n)) n = 0; }
+        n = unpack(io + at, h->len[b], b ? (const u8 *)&pb[pbi] : 0, b ? BAR_LEN(&pb[pbi]) : 0, (u8 *)t, sizeof *t); bar_tail(t); if (!bar_ok(t, n)) n = 0; }
     f = hpx_lock();
     if (n) { pn_clip = c; pn_bar = b; }
     else { if (clip_next == c) clip_next = -1; if (clip_play == c) clip_play = -1; shelf[c].used = 0; }          /* damaged: off the shelf, the music goes on */
@@ -205,5 +215,9 @@ int hp_restore(void)
     if (n > 0) { memset(t, 0, sizeof *t); k = unpack(io, (u32)n, 0, 0, (u8 *)t, sizeof *t); if (k == sizeof S) { memcpy(&S, t, sizeof S); ok = 1; } }
     if (ok) ok = hp_loaded(); own_load();
     for (i = 0; i < NCLIP; i++) { const ch_t *h = (const ch_t *)io; memset(&shelf[i], 0, sizeof shelf[i]); if (clip_read(i)) { shelf_put(i, h); } }
-    auto_sum = sum_of((const u8 *)&S, state_copy()); auto_dirty = 0; return ok;
+    auto_sum = sum_of((const u8 *)&S, state_copy()); auto_t = auto_first = 0;
+    /* saved once, some seconds after every start: if the power went during a save, the sector it was in reads differently each time until
+     * it is erased again, and M-Flasher then refuses to connect. The store's next save takes that sector first (test/cut.c). Not over a loop
+     * that is somebody else's or damaged: that waits until something is changed here, as before */
+    auto_dirty = ok || n <= 0; return ok;
 }
