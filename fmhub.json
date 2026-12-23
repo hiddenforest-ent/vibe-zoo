@@ -7,5 +7,6 @@
   "color": "#FF6B5E",
   "play": "https://hiddenforest-ent.github.io/vibe-zoo/",
   "cheat": "https://github.com/hiddenforest-ent/vibe-zoo/blob/main/docs/MANUAL.md",
-  "sounds": "own: made in code, with a robot voice made for it in eSpeak NG"
+  "sounds": "own: made in code, with a robot voice made for it in eSpeak NG",
+  "verify": "hub-efd635db"
 }
