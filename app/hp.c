@@ -329,12 +329,14 @@ static void do_move(int m, int on);
 static i8 set_t[NM], cur_t[NM]; static u8 set_s[NM] = {100, ROLL_S, 100, 100, 100, 100, 100, 100, 100, 100, 100}, cur_s[NM] = {100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100};
 static u8 roll_kept; static float roll_mid = 1.f;      /* roll_kept: the ROLL that is on comes from a clip made when it still repeated the whole mix, faster and faster; it plays as it was kept. roll_mid: the 32nd before the next step, as phf counts it, so below 0; 1: none */
 #define ROLL_NEW (1 << NM)                          /* in a bar's moves: its ROLL is the snare roll */
-static u8 by_clip, fx_used, fx_off; static i8 fx_held = -1; static u32 on_n[NM], on_c, fx_t;      /* fx_held: the effect key that is down; on_n: the order the player switched them on in, 0: a clip did */
+static u8 by_clip, fx_used; static u32 fx_down, fx_arm;      /* fx_down: the effect keys that are down; fx_arm: those of them whose effect was off: it starts when the finger lifts, and is only set up until then */
+static u8 fx_at[NM] = {0, 1, 0, 1, 1, 1, 1, 0, 2, 0, 1};      /* when an effect starts, once the finger has lifted: 0 at once, 1 as the longest loop that is playing comes round, 2 in the bar before that, for that bar only */
+static i8 fx_held = -1; static u32 on_n[NM], on_c, fx_t;      /* fx_held: the effect key that is down; on_n: the order the player switched them on in, 0: a clip did */
 static float halves(int v) { static const float H[9] = {8.f, 4.f, 2.f, 1.f, .5f, .25f, .125f, .0625f, .03125f}; return H[(v < -3 ? -3 : v > 5 ? 5 : v) + 3]; }
 static float fxs(int m) { return (float)cur_s[m] * .01f; }
 static u8 playing, page, held[NB], move_on[NM], move_want[NM], used_hold[NB], play_used, everplayed;
 static float phf; static u32 stepn;                                     /* now is step stepn + phf (phf mostly -1..0): no double needed */
-static float sr_now; static i32 disp[137];
+static float sr_now; static i32 disp[138];
 static u32 now_ms_f; static u32 btn_t[NB], key_t[16]; static u32 clockf;
 static i32 msg, msg_a, msg_b; static u32 msg_t;
 static float duck, buildp, lpc = 18000.f; static u8 building, drop_wait, sig_on;
@@ -712,7 +714,7 @@ static void bar_line(void)
     if (gl_wait) { keep_live(&gl); CUR = gl; gl_wait = 0; layer_off(L_BASS); layer_off(L_CHORD); layer_off(L_LEAD); }
     if (pend_any) bring_in();
     if (face_next >= 0) go_face(face_next);
-    if (drop_wait) { if (drop_wait == 2) if (drop_reset || (drop_down && now_ms_f - drop_t >= HOLD_MS)) { knobs_back(10); drop_down = drop_reset = 0; } drop_wait = 0; hitg = fxs(M_DROP); if (building) land(); else drum_hit(D_CRASH, .6f); hitg = 1.f; building = 0; buildp = 0; move_on[M_BUILD] = 0; move_on[M_DROP] = 0; for (i = 0; i < NM; i++) if (mine[i]) { mine[i] = move_want[i] = 0; do_move(i, 0); } for (i = 0; i < NL; i++) if (CUR.has[i]) CUR.mute[i] = 0; }
+    if (drop_wait) { if (drop_wait == 2 && drop_reset) { knobs_back(10); drop_reset = 0; } drop_wait = 0; hitg = fxs(M_DROP); if (building) land(); else drum_hit(D_CRASH, .6f); hitg = 1.f; building = 0; buildp = 0; move_on[M_BUILD] = 0; move_on[M_DROP] = 0; for (i = 0; i < NM; i++) if (mine[i]) { mine[i] = move_want[i] = 0; do_move(i, 0); } for (i = 0; i < NL; i++) if (CUR.has[i]) CUR.mute[i] = 0; }
     snapshot(&rec); rec_on = 1;
 }
 static void merge(void)                              /* what was played joins the loop */
@@ -803,18 +805,26 @@ static int fx_fit(int m, int t)
 }
 static int fx_timed(int m) { return m >= 0 && m < M_FILL && m != M_DROP; }
 static int fx_is_on(int m) { return move_want[m] ? move_want[m] == 1 : move_on[m]; }
+static int loop_len(void), loop_left(u32 s), drop_after(void);
+static int fx_waiting(void)                         /* the effects that wait for their turn; and the one let go last, + 1, with how many steps it still has to wait */
+{
+    int m, b = -1, w = 0, n; u32 s = stepn ? stepn - 1 : 0; if (!playing) return 0;
+    for (m = 0; m < NM; m++) if (move_want[m] == 1 || (m == M_DROP && drop_wait == 2)) { w |= 1 << m; if (b < 0 || on_n[m] > on_n[b]) b = m; }
+    if (b < 0) return 0; n = !fx_at[b] ? 0 : loop_left(s) - (fx_at[b] == 2 ? 16 : 0) + (b == M_DROP && move_want[b] == 1 && drop_after() == 2 ? loop_len() : 0); return w | (b + 1) << 12 | (n < 0 ? 0 : n) << 16;
+}
 static int fx_target(void)                          /* the effect the octave buttons set: the one whose key is held, or else the last one the player switched on */
 {
     int m, b = -1; if (fx_held >= 0) return fx_timed(fx_held) ? fx_held : -1;
     for (m = 0; m < NM; m++) if (fx_timed(m) && on_n[m] && fx_is_on(m) && (b < 0 || on_n[m] > on_n[b])) b = m;
     return b;
 }
+static int arming(int m) { return fx_arm >> m & 1; }
 static void fx_put(int m)                           /* what the player set, into what plays */
 {
-    int t = fx_fit(m, set_t[m]); if (!move_on[m] || move_want[m] == 1 || (cur_t[m] == t && cur_s[m] == set_s[m])) return;
+    int t = fx_fit(m, set_t[m]); if (arming(m) || !move_on[m] || move_want[m] == 1 || (cur_t[m] == t && cur_s[m] == set_s[m])) return;
     cur_t[m] = (i8)t; cur_s[m] = set_s[m]; if (m != M_BUILD && m != M_DROP) mine[m] = 1; live_event(V_FX, m, t + 8, set_s[m]);
 }
-static void fx_take(int m) { if (fx_is_on(m) && !on_n[m] && move_want[m] != 1) { set_t[m] = cur_t[m]; set_s[m] = cur_s[m]; if (m == M_SIG) sig_face = CUR.face; on_n[m] = ++on_c; } }      /* a clip's: the player's from here on, starting from how it is */
+static void fx_take(int m) { if (!arming(m) && fx_is_on(m) && !on_n[m] && move_want[m] != 1) { set_t[m] = cur_t[m]; set_s[m] = cur_s[m]; if (m == M_SIG) sig_face = CUR.face; on_n[m] = ++on_c; } }      /* a clip's: the player's from here on, starting from how it is */
 static void fx_time(int m, int dir)
 {
     int was, v; fx_take(m); was = fx_fit(m, set_t[m]); v = fx_fit(m, was + dir); set_t[m] = (i8)v; fx_put(m); if (fx_held == m) { fx_used = 1; drop_down = 0; }
@@ -823,6 +833,9 @@ static void fx_time(int m, int dir)
 static void fx_strength(int m, int n) { int v; fx_take(m); v = set_s[m] + n * 5; set_s[m] = (u8)(v < 10 ? 10 : v > 100 ? 100 : v); fx_put(m); fx_used = 1; if (m == M_DROP) drop_down = drop_reset = 0; say(MSG_FXS, m, set_s[m]); }
 static void fx_back(void) { int m; for (m = 0; m < NM; m++) { set_t[m] = 0; set_s[m] = m == M_ROLL ? ROLL_S : 100; if (on_n[m]) fx_put(m); } }
 static void fx_start(int m) { if (by_clip) { cur_t[m] = 0; cur_s[m] = 100; on_n[m] = 0; } else { cur_t[m] = (i8)fx_fit(m, set_t[m]); cur_s[m] = set_s[m]; if (cur_t[m] || cur_s[m] != 100) live_event(V_FX, m, cur_t[m] + 8, cur_s[m]); } }
+/* How many steps there are from step s to where the longest loop that is playing comes round, never 0; a clip counts as one loop, and nothing is shorter than a bar */
+static int loop_len(void) { int l, n = 16; if (clip_play >= 0) return shelf[clip_play].bars * 16; for (l = 0; l < NL; l++) if (CUR.has[l] && !CUR.mute[l] && CUR.len[l] > n) n = CUR.len[l]; return n; }
+static int loop_left(u32 s) { int n = loop_len(); return n - (clip_play >= 0 ? clip_bar * 16 + (int)(s & 15) : (int)(s % (u32)n)); }
 static void do_move(int m, int on)
 {
     if (on == move_on[m] && m != M_DROP) return;
@@ -834,6 +847,9 @@ static void do_move(int m, int on)
     if (m == M_SIG && (CUR.face == C_STRETCH || !on)) { if (on) { tape_v = 1.f; tape_p = lag = 0; rw = 0; st_mode = 3; } else if (st_mode == 3) st_mode = 0; }
     if (m == M_TAPE) { if (on) { tape_v = 1.f; tape_p = 0; rw = 0; st_mode = 2; } else st_mode = 0; }
 }
+/* DROP! lands on the bar after it is let go: so it is let go in the bar before the one it is meant for, which is also how a clip keeps it. What was asked for before it has its turn first: BUILD UP and DROP! in one breath are a loop of the one, and then the other */
+static int drop_after(void) { int m; for (m = 0; m < NM; m++) if (m != M_DROP && move_want[m] == 1 && on_n[m] < on_n[M_DROP]) return fx_at[m] == 1 ? 2 : 1; return 0; }
+static void drop_due(void) { if (move_want[M_DROP] == 1 && !drop_after() && (!fx_at[M_DROP] || loop_left(stepn ? stepn - 1 : 0) <= 16)) { move_want[M_DROP] = 0; do_move(M_DROP, 1); drop_wait = 2; } }
 /* Little hands mode: the black keys play notes in key instead of effects, so a grabbing hand can't break the groove. Each is an octave away
  * from the white key on its left, so it is never the same note as its neighbours. Holding ARP for two seconds switches it on and off; it is saved with the loop on the go */
 #define LITTLE_MS 2000
@@ -843,29 +859,35 @@ static void little_key(int m, int down)
     static const u8 K[NM] = {7, 8, 9, 11, 12, 14, 1, 2, 4, 5, 0}; int l; if (lnote[m]) { hp_key(lnote[m] - 1, 0); lnote[m] = 0; } if (!down || (page != P_MAIN && page != P_SETUP)) return;
     for (l = 0; l < NL; l++) if (held[l]) return; lnote[m] = (u8)(K[m] + 1); hp_key(K[m], 1);
 }
-static void little_set(int on) { int i; if (on) { for (i = 0; i < NM; i++) if (i != M_DROP && move_on[i]) do_move(i, 0); moves_off(); building = 0; buildp = 0; fx_held = -1; drop_down = 0; } S.little = on ? 1 : 2; say(MSG_LITTLE, on, 0); }
+static void little_set(int on) { int i; if (on) { for (i = 0; i < NM; i++) if (i != M_DROP && move_on[i]) do_move(i, 0); moves_off(); building = 0; buildp = 0; fx_held = -1; fx_down = fx_arm = 0; drop_down = 0; } S.little = on ? 1 : 2; say(MSG_LITTLE, on, 0); }
 void hp_move(int m, int down)
 {
     if (m < 0 || m >= NM) return; if (LITTLE ? down || lnote[m] : lnote[m]) { little_key(m, down); return; }
-    if (down) { fx_held = (i8)m; fx_used = fx_off = 0; fx_t = now_ms_f; } else if (fx_held == m) { fx_held = -1; if (fx_off && !fx_used && playing && fx_is_on(m) && now_ms_f - fx_t <= 400) { move_want[m] = 2; say(MSG_MOVE, m, 0); } }      /* held to see or set its strength: that must not switch it off */
-    if (!playing) { drop_down = 0; if (down) { if (m == M_FILL || m == M_ROLL) drum_hit(D_SNARE, .7f); say(MSG_TELL, TELL_PLAY, 0); } return; }
-    if (m == M_BUILD) { if (down) { say(MSG_MOVE, m, 1); if (!on_n[m] || !building) on_n[m] = ++on_c; if (building) return; move_want[m] = 1; } return; }
-    if (m == M_DROP) {
-        if (down) { say(MSG_MOVE, m, 1); do_move(m, 1); drop_wait = 2; drop_down = 1; drop_reset = 0; drop_t = now_ms_f; }
-        else if (drop_down) { drop_down = 0; if (now_ms_f - drop_t >= HOLD_MS) { if (drop_wait) drop_reset = 1; else knobs_back(10); } }
-        return; }
-    if (down) { if (fx_is_on(m)) fx_off = 1; else { move_want[m] = 1; on_n[m] = ++on_c; say(MSG_MOVE, m, 1); } }      /* a tap on, a tap off */
+    if (down) {                                     /* nothing starts or stops before the finger lifts: until then the octave buttons and the knobs set it up */
+        fx_held = (i8)m; fx_used = 0; fx_t = now_ms_f; fx_down |= 1u << m; if (fx_is_on(m)) fx_arm &= ~(1u << m); else { fx_arm |= 1u << m; msg = 0; }
+        if (m == M_DROP) { drop_down = 1; drop_t = now_ms_f; } return; }
+    if (!(fx_down >> m & 1)) return;
+    { int arm = arming(m), set = fx_held == m && fx_used, tap = fx_held == m && !fx_used && now_ms_f - fx_t <= 400, i;
+        fx_down &= ~(1u << m); fx_arm &= ~(1u << m); if (fx_held == m) { fx_held = -1; for (i = 0; i < NM; i++) if (fx_down >> i & 1) { fx_held = (i8)i; fx_used = 1; } }
+        if (!playing) { drop_down = 0; if (!set) { if (m == M_FILL || m == M_ROLL) drum_hit(D_SNARE, .7f); say(MSG_TELL, TELL_PLAY, 0); } return; }
+        if (m == M_DROP) {
+            if (arm) { on_n[m] = ++on_c; move_want[m] = 1; drop_reset = drop_down && now_ms_f - drop_t >= HOLD_MS; drop_due(); } else if (tap && move_want[m]) { move_want[m] = 0; say(MSG_MOVE, m, 0); }
+            drop_down = 0; return; }
+        if (m == M_BUILD) { if (building && (arm || tap)) say(MSG_MOVE, m, 1); if (!on_n[m] || !building) on_n[m] = ++on_c; if (!building) move_want[m] = 1; else if (arm) fx_put(m); return; }      /* only DROP ends it */
+        if (arm) { on_n[m] = ++on_c; if (move_on[m] && move_want[m] != 2) { mine[m] = 1; if (m == M_SIG) sig_face = CUR.face; fx_put(m); say(MSG_MOVE, m, 1); } else move_want[m] = 1; }      /* (a clip may have switched it on meanwhile: it is the player's now) */
+        else if (tap && fx_is_on(m)) { move_want[m] = 2; say(MSG_MOVE, m, 0); } }      /* a tap on, a tap off, also while it waits; held to see or set its strength, it stays on */
 }
 /* Two that would fight over the same sound swap: the ones that take over the tape, and the two sweeps, which together would leave nothing. */
 static int same_kind(int m) { return m == M_STUT || (m == M_ROLL && move_on[m] && roll_kept) || m == M_TAPE || (m == M_SIG && CUR.face == C_STRETCH) ? 1 : m == M_LOW || m == M_HIGH ? 2 : 0; }
-static void moves_step(void)
+static void moves_step(u32 s)
 {
-    int m, o, k; if (drop_down && !drop_wait && now_ms_f - drop_t >= HOLD_MS) { drop_down = 0; knobs_back(10); }      /* it landed before the finger had been down long enough to tell */
+    int m, o, k, go = loop_left(s) == loop_len(); drop_due();
+    for (m = 0; m < NM; m++) if (fx_at[m] == 2 && mine[m] && go) { mine[m] = 0; do_move(m, 0); }
     if (mine[M_SIG] && CUR.face != sig_face) { mine[M_SIG] = 0; do_move(M_SIG, 0); }      /* it was the other animal's */
-    for (m = 0; m < NM; m++) if (move_want[m] && m != M_DROP) { int on = move_want[m] == 1; move_want[m] = 0;
+    for (m = 0; m < NM; m++) if (move_want[m] && m != M_DROP) { int on = move_want[m] == 1; if (on && fx_at[m] && !(fx_at[m] == 1 ? go : loop_left(s) <= 16)) continue; move_want[m] = 0;
         if (m != M_BUILD) { if (on && (k = same_kind(m)) != 0) for (o = 0; o < NM; o++) if (o != m && move_on[o] && same_kind(o) == k) { mine[o] = 0; do_move(o, 0); }
             mine[m] = (u8)on; if (m == M_SIG) sig_face = CUR.face; }
-        do_move(m, on); }
+        if (on) say(MSG_MOVE, m, 1); do_move(m, on); }
 }
 
 /* buttons */
@@ -1110,7 +1132,7 @@ static void step(u32 s)
     int d, l, i, en = CUR.knob[0], bar0 = !(s & 15), f, alone; float hum, rest, w, snr = 0;
     roll_mid = 1.f;
     if (bar0) bar_line(); if (!(s & 3)) count_tops();
-    en = CUR.knob[0]; moves_step(); run_queued(s); f = CUR.face; sig_on = move_on[M_SIG]; alone = sig_on && (f == C_TUSK || f == C_LEROY); rest = alone ? 1.f - fxs(M_SIG) : 1.f;      /* rest: a solo that is not at full strength leaves the others in, quieter */
+    en = CUR.knob[0]; moves_step(s); run_queued(s); f = CUR.face; sig_on = move_on[M_SIG]; alone = sig_on && (f == C_TUSK || f == C_LEROY); rest = alone ? 1.f - fxs(M_SIG) : 1.f;      /* rest: a solo that is not at full strength leaves the others in, quieter */
     if (!(s & 3)) bph = 0;
     if (glide_n) { CUR.bpm = (u16)((int)CUR.bpm + (bpm_to - (int)CUR.bpm) / glide_n); glide_n--; }
     hush = drop_wait && f == C_HUMPHREY && (s & 15) >= 12; if (hush) { if (building) buildp += build_inc(); return; }
@@ -1299,12 +1321,12 @@ i32 *hp_disp(void)
     for (i = 0; i < NL; i++) { d[8 + i] = CUR.len[i]; d[13 + i] = CUR.has[i] | CUR.mute[i] << 1 | (pend[i] ? 4 : 0); d[18 + i] = who_of(&CUR, i) * 4 + patch_of(i); d[53 + i] = level_of(i); }
     for (i = 0; i < 4; i++) d[23 + i] = CUR.knob[i];
     d[122] = rev_size(); d[123] = held[B_HOME] ? 3 : held[B_SETUP] ? 2 : oct_len(); d[125] = CUR.sty; d[126] = CUR.bank; { int l = S.sel; const patch_t *p; for (i = 1; i < NL; i++) if (held[i]) l = i; if (l) { p = pt(l); d[128] = (i32)(p->a * 1000.f + .5f); d[129] = (i32)(p->hold * 1000.f + .5f); d[130] = (i32)(p->d * 1000.f + .5f); d[131] = (i32)(p->s * 100.f + .5f); d[132] = (i32)(p->r * 1000.f + .5f); d[133] = CUR.snd[l - 1][5]; } }      /* the envelope, in ms and % */
-    { int m = fx_target(); d[134] = m < 0 ? 0 : (m + 1) | (fx_fit(m, on_n[m] ? set_t[m] : fx_is_on(m) ? cur_t[m] : set_t[m]) + 8) << 8; m = fx_held; d[135] = m < 0 ? 0 : (m + 1) | (fx_is_on(m) && !on_n[m] ? cur_s[m] : set_s[m]) << 8 | (now_ms_f - fx_t > 400 ? 1 << 16 : 0); }      /* the effect the octave buttons set, with its timing + 8; the one whose key is held, with its strength */
+    { int m = fx_target(); d[134] = m < 0 ? 0 : (m + 1) | (fx_fit(m, on_n[m] || arming(m) ? set_t[m] : fx_is_on(m) ? cur_t[m] : set_t[m]) + 8) << 8; m = fx_held; d[135] = m < 0 ? 0 : (m + 1) | (fx_is_on(m) && !on_n[m] && !arming(m) ? cur_s[m] : set_s[m]) << 8 | (arming(m) || now_ms_f - fx_t > 400 ? 1 << 16 : 0) | arming(m) << 17; }      /* the effect the octave buttons set, with its timing + 8; the one whose key is held, with its strength */
     d[124] = S.sel ? CUR.oct[S.sel - 1] : 0; d[27] = CUR.bpm; d[28] = CUR.key; d[29] = CUR.maj == 1 || CUR.maj == 4; d[110] = CUR.maj; d[30] = S.groove; d[31] = msg; d[32] = msg_a; d[33] = msg_b; d[34] = (i32)(now_ms_f - msg_t);
     d[35] = npn ? plast_layer + 1 : 0; d[36] = keep_pick | kept_n << 8; d[37] = (i32)(kick_env * 1000.f); d[38] = (i32)(buildp * 1000.f) | (building ? 1 << 16 : 0) | (drop_wait ? 1 << 17 : 0); d[39] = clip_play < 0 || shelf[clip_play].face != shelf_face ? 255 : shelf[clip_play].pos;
-    { u32 mv = 0; for (i = 0; i < NM; i++) if ((move_on[i] && move_want[i] != 2) || move_want[i] == 1) mv |= 1u << i; d[42] = (i32)mv; } { float f = phf; if (f < 0) f += 1.f; if (f < 0) f = 0; if (f >= 1.f) f -= 1.f; d[43] = (i32)(f * 1000.f); } d[44] = CUR.dmute; d[45] = GR[S.groove].bpm; d[46] = any; d[47] = store_waiting; d[48] = live_n; d[49] = S.stored; d[50] = (i32)hn[S.sel]; d[58] = mixed_keys();
+    { u32 mv = 0; for (i = 0; i < NM; i++) if (move_on[i] && move_want[i] != 2) mv |= 1u << i; d[42] = (i32)mv; } { float f = phf; if (f < 0) f += 1.f; if (f < 0) f = 0; if (f >= 1.f) f -= 1.f; d[43] = (i32)(f * 1000.f); } d[44] = CUR.dmute; d[45] = GR[S.groove].bpm; d[46] = any; d[47] = store_waiting; d[48] = live_n; d[49] = S.stored; d[50] = (i32)hn[S.sel]; d[58] = mixed_keys();
     { u32 u = 0, pf = 0; int n = 0, sh = 0; for (i = 0; i < NCLIP; i++) if (shelf[i].used) { n++; sh |= 1 << shelf[i].face; if (shelf[i].face == shelf_face) { u |= 1u << shelf[i].pos; if (shelf[i].perf) pf |= 1u << shelf[i].pos; d[64 + shelf[i].pos] = shelf[i].who; } } d[51] = (i32)u; d[52] = (i32)pf; d[62] = n; d[63] = sh; }
-    d[59] = CUR.face; d[60] = face_next >= 0 ? face_next + 1 : 0; d[61] = shelf_face; d[136] = LITTLE; edit_disp(d);
+    d[59] = CUR.face; d[60] = face_next >= 0 ? face_next + 1 : 0; d[61] = shelf_face; d[136] = LITTLE; d[137] = fx_waiting(); edit_disp(d);
     return d;
 }
 void *hp_state(void) { return &S; }

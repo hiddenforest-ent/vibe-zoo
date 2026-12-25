@@ -1,0 +1,42 @@
+# an effect on the screen: set up while its key is held, waiting for the loop, started
+wait 700
+press ARP
+wait 2300
+release ARP
+turn PRESET 2
+tap PLAY
+wait 2500
+key b1 down
+wait 200
+shot p0.png
+tap OCT+
+wait 200
+shot p1.png
+wait 1300
+turn K1 -3
+wait 200
+shot p2.png
+wait 1300
+key b1 up
+wait 250
+shot p3.png
+key b8 down
+wait 300
+shot p4.png
+key b8 up
+wait 200
+shot p5.png
+wait 9000
+shot p6.png
+key b1 down
+wait 700
+shot p7.png
+key b1 up
+key b4 down
+wait 300
+shot p8.png
+key b4 up
+wait 200
+shot p9.png
+wait 3000
+shot p10.png

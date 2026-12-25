@@ -35,7 +35,7 @@ const moved = load('s') || load('moved'), saved = { state: load('s') || load('lo
 const wasm = b64.from(HP_WASM);
 
 /* ---------- sound ---------- */
-let ctx, port, d = new Int32Array(137), peek, waiting = [];
+let ctx, port, d = new Int32Array(138), peek, waiting = [];
 const send = (...m) => port ? port.postMessage(m) : waiting.push(m);
 const seed = () => (Math.random() * 4294967295 >>> 0) || 1;
 function restore(x) {
@@ -72,7 +72,7 @@ async function backup() {                            // the engine on the page i
 }
 async function mainThread() {                        // for browsers with no AudioWorklet
   const x = (await WebAssembly.instantiate(wasm)).instance.exports; x.hp_init(ctx.sampleRate, seed()); restore(x);
-  const n = ctx.createScriptProcessor(2048, 0, 2), disp = () => new Int32Array(x.memory.buffer, x.hp_disp(), 137).slice(); let k = 0, clips = disp()[40], own = disp()[86];
+  const n = ctx.createScriptProcessor(2048, 0, 2), disp = () => new Int32Array(x.memory.buffer, x.hp_disp(), 138).slice(); let k = 0, clips = disp()[40], own = disp()[86];
   n.onaudioprocess = e => {
     for (let i = 0; i < 2048; i += 128) { x.hp_render(128);
       e.outputBuffer.getChannelData(0).set(new Float32Array(x.memory.buffer, x.hp_left(), 128), i);
@@ -88,7 +88,7 @@ async function mainThread() {                        // for browsers with no Aud
 const names = [];
 WebAssembly.instantiate(wasm).then(({ instance }) => {    // a silent copy, to show the saved loop before the first touch
   peek = instance.exports; peek.hp_init(44100, 1); restore(peek);
-  if (!port) d = new Int32Array(peek.memory.buffer, peek.hp_disp(), 137).slice();
+  if (!port) d = new Int32Array(peek.memory.buffer, peek.hp_disp(), 138).slice();
   if (!moved) { const old = saved.clips.map((c, i) => c && !load('c' + i)); old.forEach((o, i) => { const n = o && peek.hp_pack(i), p = peek.hp_io(); if (n) save('c' + i, new Uint8Array(peek.memory.buffer).slice(p, p + n)); }); save('moved', new Uint8Array(1)); }
   for (let l = 0; l < 5; l++) { names[l] = []; for (const from of l ? [0, 100, 200, 300] : [0, 100, 200]) for (let p = 0; p < CAST.length * 4; p++) {      // 100: the first set of sounds, 200: what came between, for loops from then; 300: Squelch's third set
     const m = new Uint8Array(peek.memory.buffer); let a = peek.hp_patch_name(l, from + p), s = ''; while (m[a]) s += String.fromCharCode(m[a++]); names[l][from + p] = s; } }
@@ -182,7 +182,7 @@ const place = (b, i, half) => { b.style.setProperty('--i', i); b.style.setProper
 const btn = BUTTONS.map((t, i) => { const b = make(i > 11 ? '#oct' : '#btns', t); if (PRINT[i] !== t) b.dataset.p = PRINT[i]; b.style.setProperty('--c', LC[i] || '#ffe52e'); /* t0: TRACK held as the very first thing, before there is any sound to count the time; it counts from when the finger lifts */ let t0 = 0; press(b, () => { t0 = i === 8 && !port ? performance.now() : 0; sendClicks(); send('hp_button', i, 1); }, () => { sendClicks(); const up = () => send('hp_button', i, 0); if (t0 && performance.now() - t0 > 2000) setTimeout(up, 2150); else up(); }, i < 5 && ((n, side) => side ? send('hp_turn', NEW, n, 0) : send('hp_level', i, n))); return b; });
 const timed = i => i < 8 && i !== 4;
 const fxDrag = (i, slow) => (n, side) => { if (d[136]) return; if (!side) { const k = slow(n); if (k) send('hp_turn', K1, k, 0); } else if (timed(i)) { const o = n > 0 ? 13 : 12; send('hp_button', o, 1); send('hp_button', o, 0); } };
-const mov = MOVES.map((t, i) => { const b = make('#moves', t), s = SLOT[i]; place(b, s + .5, s > 7 ? 1 : 0); let part = 0; press(b, () => { part = 0; send('hp_move', i, 1); }, () => send('hp_move', i, 0), fxDrag(i, n => { part += n / 2; const k = Math.trunc(part); part -= k; return k; })); return b; });      // a tap on, a tap off as you let go; BUILD and DROP end by themselves. While a key is held the knobs set its strength and OCT its speed. A mouse cannot hold one thing and turn another, so dragging the key does both: up and down strength, sideways speed
+const mov = MOVES.map((t, i) => { const b = make('#moves', t), s = SLOT[i]; place(b, s + .5, s > 7 ? 1 : 0); let part = 0; press(b, () => { part = 0; send('hp_move', i, 1); }, () => send('hp_move', i, 0), fxDrag(i, n => { part += n / 2; const k = Math.trunc(part); part -= k; return k; })); return b; });      // nothing is heard until you let go: until then it is only set up. A tap on, a tap off; BUILD and DROP end by themselves. While a key is held the knobs set its strength and OCT its speed. A mouse cannot hold one thing and turn another, so dragging the key does both: up and down strength, sideways speed
 const moveName = m => m === 10 ? CAST[d[59]].sig : m === 3 ? 'BUILD UP' : MOVES[m];
 const timing = (m, v) => (m === 1 ? ['¼ NOTES', '⅛ NOTES', '1/16 NOTES', '1/32 NOTES'][v + 1] : m === 7 ? ['1 BEAT', '¾ BEAT', '½ BEAT', '¼ BEAT'][v + 1] : m < 1 ? ['1 BEAT', '½ BEAT', '¼ BEAT', '⅛ BEAT', '1/16 BEAT'][v + 1] : ['8 BARS', '4 BARS', '2 BARS', '1 BAR', '½ BAR', '1 BEAT', '½ BEAT'][v + (m === 2 ? 4 : m === 3 ? 1 : 2)]) || '';      // how an effect's timing is said, from what the engine calls it
 const key = Array.from({ length: 16 }, (_, i) => { const b = make('#keys', '', 'key ' + (i + 1)); b.dataset.k = i; place(b, i, i >> 3); return b; });
@@ -238,7 +238,7 @@ function lights() {
   for (const e of [btn[12], btn[13]]) if (e._c !== (oc > 1 ? 9 : hue)) { e._c = oc > 1 ? 9 : hue; e.style.setProperty('--c', LC[e._c] || '#fff3e2'); }
   if (mov._f !== d[59]) { mov._f = d[59]; mov[10].textContent = CAST[d[59]].sig; mov[10].setAttribute('aria-label', CAST[d[59]].sig.toLowerCase()); }
   if (mov._l !== d[136]) { mov._l = d[136]; $('#board').classList.toggle('little', !!d[136]); mov.forEach((b, i) => b.setAttribute('aria-label', d[136] ? 'black key ' + (i + 1) : moveName(i).toLowerCase())); }
-  mov.forEach((b, i) => { const on = !!(d[42] >> i & 1); if (b._ap !== on) { b._ap = on; b.setAttribute('aria-pressed', on); } lamp(b, 'on', on); });
+  mov.forEach((b, i) => { const on = !!(d[42] >> i & 1), wait = !!(d[137] >> i & 1); if (b._ap !== on) { b._ap = on; b.setAttribute('aria-pressed', on); } lamp(b, 'on', on || (wait && !calm.matches && performance.now() % 300 < 150)); lamp(b, 'wait', wait); });      // one that waits for its turn winks
   if (key._sel !== sel + page * 8) { key._sel = sel + page * 8; $('#keys').style.setProperty('--c', page === 2 || page === 3 ? '#ffe52e' : LC[sel]); key.forEach((k, i) => k.setAttribute('aria-label', page === 2 ? 'clip ' + (i + 1) : page === 4 ? 'step or key ' + (i + 1) : sel ? 'key ' + (i + 1) : drumName(i))); }
   key.forEach((b, i) => { lamp(b, 'on', !!(d[6] >> i & 1)); lamp(b, 'gl', !!(d[7] >> i & 1)); lamp(b, 'no', page === 0 && sel === 0 && !!(d[44] >> i & 1)); });
   live.forEach((k, i) => { let v = ed ? ep === 1 || ep === 2 || (ep === 4 && i < 3) ? d[116 + i] + 64 : 64 : d[23 + i]; if (fxh) v = (d[135] >> 8 & 255) * 1.27; if (k._v !== v) { k._v = v; turnKnob(k, (v / 127 - .5) * 270); k.setAttribute('aria-valuenow', v); } });
@@ -345,7 +345,8 @@ function message(now) {                              // words only answer someth
   if (d[35]) { if (now % 700 < 520) wavy('ADD IT?', null, 148, 38, LC[d[35] - 1], 3, t); return; }
   if (!m || age > (m === 5 ? 1500 : 1100)) {          // what the effect that is on is set to, and the one whose key is held
     const f = d[135], q = (f & 255) - 1, h = f >> 16 & 1, on = (d[134] & 255) - 1, pill = (s, y) => { g.font = '800 14px "Barlow Condensed","Avenir Next Condensed","Arial Narrow",Arial,sans-serif'; const w = Math.ceil(g.measureText(s).width) + 18; box(120 - w / 2, y, w, 19, 9, '#0e0b14'); text(s, 120, y + 14.5, 14, '#ffe52e'); };
-    if (h) pill(timed(q) ? 'DRAG KEY: UP/DOWN %, SIDEWAYS SPEED' : 'DRAG KEY UP OR DOWN', 132); if (h) pill(`${moveName(q)} ${f >> 8 & 255}%`, 154); if (on >= 0) pill(`${moveName(on)} ${timing(on, (d[134] >> 8 & 255) - 8)}`, 176); return; }
+    if (h) pill(timed(q) ? 'DRAG KEY: UP/DOWN %, SIDEWAYS SPEED' : 'DRAG KEY UP OR DOWN', 132); if (h) pill(`${moveName(q)} ${f >> 8 & 255}%`, 154); if (on >= 0) pill(`${moveName(on)} ${timing(on, (d[134] >> 8 & 255) - 8)}`, 176);
+    if (h && f >> 17 & 1 && d[0]) pill('LET GO TO START', 110); else if (!h && d[137]) { const n = d[137] >> 16, k = n > 16 ? Math.ceil(n / 16) : Math.max(1, Math.ceil(n / 4)); pill(`${moveName((d[137] >> 12 & 15) - 1)} IN ${k} ${n > 16 ? 'BAR' : 'BEAT'}${k > 1 ? 'S' : ''}`, on >= 0 ? 154 : 176); } return; }      // it waits for its turn
   const big = (x, c = "#ffe52e", z = 32) => wavy(x, null, 156, z, c, 3, t);
   if (m === 32) { const v = d[133]; box(24, 62, 192, 92, 10, '#0e0b14e0'); envCurve(36, 76, 168, 66, LC[a]); big(b === 0 ? 'ATTACK ' + ms(d[128]) : b === 4 ? 'RELEASE ' + ms(d[132]) : 'LENGTH ' + (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v), LC[a], 28); }
   const all = LC[a] || '#fff';                         // 5: every part at once
@@ -441,7 +442,7 @@ function keepPage(now) {
 }
 function frame(now) {
   requestAnimationFrame(frame); const dt = Math.min(.1, (now - last) / 1000); if (dt < .024) return; last = now;
-  if (!port && peek) d = new Int32Array(peek.memory.buffer, peek.hp_disp(), 137).slice();
+  if (!port && peek) d = new Int32Array(peek.memory.buffer, peek.hp_disp(), 138).slice();
   lights(); picture(now, dt); [mainPage, setupPage, shelfPage, keepPage, editPage][d[3]](now); if (d[3] !== 1) keySign();   // SETUP already shows it large
 }
 requestAnimationFrame(frame);

@@ -106,7 +106,7 @@ static void input(void)
  * so the buttons are never kept waiting for a whole picture */
 #define SH 40
 static uint16_t strip[2][240 * SH] PLAT_POOL; static uint16_t *cvs; static int32_t sy0, sy1;       /* the strip being drawn, and its rows */
-static int32_t d[137]; static uint32_t pic_t, frames, fps, fps_t; static uint8_t part, sbuf;
+static int32_t d[138]; static uint32_t pic_t, frames, fps, fps_t; static uint8_t part, sbuf;
 static char note_a[24], note_b[24]; static uint32_t note_until;                                    /* the platform's messages */
 #define HEX_(c) RGB((c) >> 16 & 255, (c) >> 8 & 255, (c) & 255)
 #define C_INK 0x14101cu
@@ -366,7 +366,9 @@ static void page_main(uint32_t now)
     }
     if (!d[136] && (!d[31] || d[34] >= 1100)) {             /* an effect is on: what sets its timing; and while its key is held, what sets its strength */
         int32_t h = d[135] >> 16 & 1; if (h) { cat(num(cat(t, "STRENGTH "), d[135] >> 8 & 255), "%"); box(12, 176, 216, 21, 9, 0x0e0b14); cap(42, 178, "KNOB1"); mid(&F_SM, 146, 176, t, C_YEL); if (!d[134]) { box(62, 152, 116, 21, 9, 0x0e0b14); mid(&F_SM, 120, 152, move_name((d[135] & 255) - 1), 0xffffff); } cap(151, 128, P_BLACK[(d[135] & 255) - 1]); }
-        if (d[134]) { int32_t m = (d[134] & 255) - 1, y = h ? 152 : 176; cat(cat(cat(t, move_name(m)), " "), timing(m, (d[134] >> 8 & 255) - 8)); box(4, y, 232, 21, 9, 0x0e0b14); cap(28, y + 2, "OCT-"); mid(text_wide(&F_SM, t) > 134 ? &F_XS : &F_SM, 120, y + (text_wide(&F_SM, t) > 134 ? 3 : 0), t, C_YEL); cap(212, y + 2, "OCT+"); } }
+        if (d[134]) { int32_t m = (d[134] & 255) - 1, y = h ? 152 : 176; cat(cat(cat(t, move_name(m)), " "), timing(m, (d[134] >> 8 & 255) - 8)); box(4, y, 232, 21, 9, 0x0e0b14); cap(28, y + 2, "OCT-"); mid(text_wide(&F_SM, t) > 134 ? &F_XS : &F_SM, 120, y + (text_wide(&F_SM, t) > 134 ? 3 : 0), t, C_YEL); cap(212, y + 2, "OCT+"); }
+        if (h && d[135] >> 17 & 1) { box(78, 104, 146, 21, 9, 0x0e0b14); mid(&F_SM, 151, 104, "LET GO TO START", 0xffffff); }
+        else if (!h && d[137]) { int32_t n = d[137] >> 16, m = (d[137] >> 12 & 15) - 1, y = d[134] ? 155 : 176; o = cat(cat(t, move_name(m)), " IN "); if (n > 16) cat(num(o, (n + 15) / 16), " BARS"); else cat(num(o, (n + 3) / 4), n > 4 ? " BEATS" : " BEAT"); box(36, y, 168, 20, 9, 0x0e0b14); mid(&F_SM, 120, y, t, C_YEL); } }      /* it waits for its turn */
     message(now);
 }
 static void page_setup(void)
@@ -446,7 +448,7 @@ static void page_edit(uint32_t now)
 static void draw_two(void)                                 /* the next two strips; a new picture starts every 40 ms at most */
 {
     uint32_t now = plat_ms(), i; static uint32_t t0;
-    if (part == 0) { const int *e; float dt = (float)(int32_t)(now - pic_t) * .001f; if (now - pic_t < 40u) return; e = hp_disp(); for (i = 0; i < 137u; i++) d[i] = e[i]; if (dt > .1f) dt = .1f; pic_t = t0 = now; picture_set(now, dt);
+    if (part == 0) { const int *e; float dt = (float)(int32_t)(now - pic_t) * .001f; if (now - pic_t < 40u) return; e = hp_disp(); for (i = 0; i < 138u; i++) d[i] = e[i]; if (dt > .1f) dt = .1f; pic_t = t0 = now; picture_set(now, dt);
         if (d[3] == 4 && d[80] == EP_ENV) env_set(12, 72, 216, 100); else if (d[31] == 32) env_set(76, 60, 152, 66); }
     for (i = 0; i < 2u; i++) {
         cvs = strip[sbuf]; sy0 = part * SH; sy1 = sy0 + SH; picture_strip();
@@ -484,7 +486,8 @@ static void lights(void)
 {
     static const uint8_t WK[16] = PLAT_WHITE_KEYS, BK[11] = PLAT_BLACK_KEYS; const int *e = hp_disp(); uint32_t now = plat_ms(), lit = (uint32_t)e[4], glow = (uint32_t)e[5], keys = 0, dim = 0, i, on = now % 900u < 450u;
     for (i = 0; i < 16u; i++) { if (e[6] >> i & 1) keys |= 1u << WK[i]; else if (e[7] >> i & 1) dim |= 1u << WK[i]; }
-    for (i = 0; i < 11u; i++) { if (e[42] >> i & 1) keys |= 1u << BK[i]; else if (e[0] && e[3] == 0 && !e[136]) dim |= 1u << BK[i]; }
+    for (i = 0; i < 11u; i++) { if (e[42] >> i & 1 || (e[137] >> i & 1 && now % 300u < 150u)) keys |= 1u << BK[i];      /* one that waits for its turn winks fast */
+        else if (e[0] && e[3] == 0 && !e[136]) dim |= 1u << BK[i]; }
     if (glow) lit = on ? lit | glow : lit & ~glow;
     if (lit >> B_PLAY & 1u && e[0]) lit |= LED_PLAY_GREEN;
     plat_lights(lit, keys, ((1u << NB) - 1u) & ~lit, dim, 1);

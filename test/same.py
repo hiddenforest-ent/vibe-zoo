@@ -3,7 +3,7 @@
 # the same presses to the browser's engine and to this one: the loops, lights and pages must stay the same
 from eng import *
 def go(lib,seed,steps):
-    a,b=E('e_orig',seed),E(lib,seed); r=random.Random(seed); log=[]
+    a,b=E('e_orig',seed,loop=seed%2),E(lib,seed,loop=seed%2); r=random.Random(seed); log=[]
     for e in(a,b):
         for i in range(seed%7): e.x.hp_turn(2,1,0)
         for i in range(seed*5%9): e.x.hp_turn(1,1,0)

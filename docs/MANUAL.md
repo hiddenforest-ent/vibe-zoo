@@ -86,27 +86,36 @@ Four more scales are on the chords page: dorian, phrygian, mixolydian and harmon
 ## Effects
 
 **Hold ARP for 2 seconds first.** Vibe Zoo starts in little hands mode, where the black keys play notes. After that they are
-effects, from left to right. A tap switches an effect on, another tap switches it off. They work while the
-music plays, and stop when it stops.
+effects, from left to right. They work while the music plays, and stop when it stops.
 
-| Key | Effect | Timing, from **OCT-** to **OCT+** | Usual |
-| --- | --- | --- | --- |
-| **OP1** | Stutter | 1/16 beat to 1 beat | 1/2 beat |
-| **OP2** | Roll: a steady snare roll over the other parts | 1/4 to 1/32 notes | 1/8 notes |
-| **OP3** | Tape stop | 1/2 beat to 1 bar | 1/2 bar |
-| **OP4** | Build up: stays on until you drop | 1 bar to 8 bars | 4 bars |
-| **OP5** | Drop: lands on the next bar with a crash, clears the effects you switched on and brings every part back in, the ones that were off too | | |
-| **OP6** | Low sweep | 1 bar to 8 bars | 2 bars |
-| **PIT** | High sweep | 1 bar to 8 bars | 2 bars |
-| **GLO** (the black key) | Echo | 1/4 beat to 1 beat | 3/4 beat |
-| **MONO** | Fill: a busy drum fill | | |
-| **POLY** | No kick | | |
-| The last one, with no name | The animal's own move | | |
+1. **Hold a key to set the effect up.** Nothing changes in the sound yet, and the screen says LET GO TO START. **OCT-** and
+   **OCT+** set its timing, **KNOB1** to **KNOB4** its strength. Take as long as you like.
+2. **Let go, and it lands in time.** Most effects wait for the loop to come round, so they start on the one. The table shows which
+   start at once. While an effect waits, its key winks and the screen counts down, such as ROLL IN 3 BEATS. Another tap calls it
+   off, except for the build up.
+3. **Tap the key again to switch it off.**
+
+The loop here is the longest one among the parts that are playing, and at least one bar. "At once" is the next 16th note.
+
+| Key | Effect | Starts | Timing, from **OCT-** to **OCT+** | Usual |
+| --- | --- | --- | --- | --- |
+| **OP1** | Stutter | At once | 1/16 beat to 1 beat | 1/2 beat |
+| **OP2** | Roll: a steady snare roll over the other parts | With the loop | 1/4 to 1/32 notes | 1/8 notes |
+| **OP3** | Tape stop | At once | 1/2 beat to 1 bar | 1/2 bar |
+| **OP4** | Build up: only the drop ends it | With the loop | 1 bar to 8 bars | 4 bars |
+| **OP5** | Drop: lands with a crash, clears the effects you switched on and brings every part back in, the ones that were off too | With the loop | | |
+| **OP6** | Low sweep | With the loop | 1 bar to 8 bars | 2 bars |
+| **PIT** | High sweep | With the loop | 1 bar to 8 bars | 2 bars |
+| **GLO** (the black key) | Echo | At once | 1/4 beat to 1 beat | 3/4 beat |
+| **MONO** | Fill: a busy drum fill that leads into the loop's start, and then ends by itself | In the loop's last bar | | |
+| **POLY** | No kick | At once | | |
+| The last one, with no name | The animal's own move | With the loop | | |
 
 - **Own moves:** Tusk has a piano solo, Stretch half speed, Humphrey a camel ride, Sssven a hiss, Squelch a frog hop, Leroy a slap
   solo and Toco a conga solo.
 - **Together:** effects can run at the same time. Only stutter, tape stop and Stretch's half speed swap with each other, and so
   do the two sweeps.
+- **Build up, then drop:** tap both, one after the other, and you get one loop of build up and then the drop, right on the one.
 - **Strength:** hold an effect's key and turn any of **KNOB1** to **KNOB4**, 10 to 100%. The roll starts at 75%.
 - **Timing:** **OCT+** makes an effect longer and **OCT-** shorter. The roll is the exception: **OCT+** makes it faster. They set
   the effect whose key you hold, or else the last one you switched on. The longest stutter needs a speed of 100 BPM or more, and the longest echo 80.

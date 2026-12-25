@@ -75,7 +75,7 @@ for face in range(7):
         r=[]
         for s in(0,-10,-18):
             a,b=X(face,120),X(face,120)
-            a.strength(m,s) if s else None; a.x.hp_move(m,1); a.x.hp_move(m,0) if s==0 or not a.d()[42]>>m&1 else None
+            a.strength(m,s) if s else a.fx(m)
             z=[]
             for i in range(9 if m in(LOW,HIGH) else 7): z.append((a.run(.5),b.run(.5)))
             if m==BUILD: a.fx(DROP); a.run(.1)
@@ -84,20 +84,19 @@ for face in range(7):
 print('--- keys')
 e=X(0); x=e.x; on=lambda m:e.d()[42]>>m&1
 e.oct(1); ok(e.d()[31]!=38,'nothing on: OCT is not an effect\'s'); e.x.hp_button(1,1); e.x.hp_button(1,0); o0=e.d()[124]; e.oct(-1); ok(e.d()[124]==o0+1,'it is the octave')
-x.hp_move(ECHO,1); ok(on(ECHO),'on as soon as it is pressed'); x.hp_move(ECHO,0); e.run(.3); x.hp_move(ECHO,1); ok(on(ECHO),'still on while pressed again'); x.hp_move(ECHO,0); ok(not on(ECHO),'off as it is let go'); e.run(.3)
+x.hp_move(ECHO,1); e.run(.5); ok(not on(ECHO),'nothing while it is held'); x.hp_move(ECHO,0); e.run(.3); ok(on(ECHO),'on once it is let go'); x.hp_move(ECHO,1); ok(on(ECHO),'still on while pressed again'); x.hp_move(ECHO,0); ok(not on(ECHO),'off as it is let go'); e.run(.3)
 e.fx(ECHO); e.run(.3); x.hp_move(ECHO,1); x.hp_turn(5,-4,0); x.hp_move(ECHO,0); e.run(.3); ok(on(ECHO) and e.t(1,ECHO)==80,'a knob turned while it is held: stays on, 80 %'); x.hp_move(ECHO,1); e.oct(1); x.hp_move(ECHO,0); e.run(.2); ok(on(ECHO) and e.t(0,ECHO)==1,'so with OCT')
 x.hp_move(ECHO,1); e.run(.6); ok(e.d()[135]==ECHO+1|80<<8|1<<16,'held longer: shown'); x.hp_move(ECHO,0); e.run(.2); ok(on(ECHO),'and that does not switch it off')
 k=e.d()[23:27]; e.fx(LOW); e.run(.2); ok(e.d()[134]&255==LOW+1,'OCT is for the last one switched on'); e.fx(FILL); ok(e.d()[134]&255==LOW+1,'FILL has no timing'); e.fx(LOW); e.run(.3); ok(e.d()[134]&255==ECHO+1,'and goes back to the one before'); ok(e.d()[23:27]==k,'the knobs did not move')
 e.fx(ECHO); e.run(.3); e.fx(ECHO); e.run(.3); ok(e.t(0,ECHO)==1 and e.t(1,ECHO)==80,'it stays set for the next time'); e.tap(6); e.tap(6); e.run(.1); ok(e.t(0,ECHO)==0 and e.t(1,ECHO)==100,'HOME twice puts it back')
 e.oct(1); e.run(2.1); e.fx(BUILD); e.run(1); x.hp_move(BUILD,1); e.oct(1); x.hp_move(BUILD,0); e.run(.1); ok(e.d()[38]>>16&1 and e.t(0,BUILD)==1,'BUILD UP stays on')
-b=e.d()[23:27]; x.hp_turn(4,9,0); x.hp_move(DROP,1); e.run(.2); x.hp_turn(4,-6,0); k=e.d()[23:27]; e.run(2.5); x.hp_move(DROP,0); ok(e.d()[23:27]==k and e.t(3,DROP)==70 and not e.d()[38]>>16&1,'DROP held with a knob turned: its strength, and the knobs stay',e.t(3,DROP))
+b=e.d()[23:27]; x.hp_turn(4,9,0); x.hp_move(DROP,1); e.run(.2); x.hp_turn(4,-6,0); k=e.d()[23:27]; e.run(.5); x.hp_move(DROP,0); e.run(2.5); ok(e.d()[23:27]==k and e.t(3,DROP)==70 and not e.d()[38]>>16&1,'DROP held with a knob turned: its strength, and the knobs stay',e.t(3,DROP))
 x.hp_button(10,1); x.hp_button(10,0); e.run(.2); x.hp_move(ROLL,1); x.hp_turn(3,-2,0); e.oct(-1); x.hp_move(ROLL,0); ok(e.t(3,ROLL)==65 and e.t(2,ROLL)==1,'they can be set while it is stopped')
 print('--- in clips')
 e=X(0,124); x=e.x; e.bar(); e.bar(); e.run(.1)
 e.fx(STUT); e.run(.5); e.oct(2); e.run(.4); e.strength(STUT,-6); e.run(.4); 
 while not e.d()[1]&15==12: e.run(.003)
-e.fx(STUT); e.strength(ECHO,-8); e.oct(1); 
-if not e.d()[42]>>ECHO&1: e.fx(ECHO)
+e.fx(STUT); e.strength(ECHO,-8); e.oct(1)
 e.bar(); e.run(1.); e.fx(ECHO); e.run(.4); e.bar(); e.run(.05); e.tap(11); e.run(.3)
 n=e.d()[36]>>8
 while e.d()[36]&255!=2 and n>=2: x.hp_turn(3,-1 if e.d()[36]&255>2 else 1,0); n-=.2

@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (C) 2026 Hidden Forest
-# clips and the kept loop from version 1.0 (e_FM1v12.so, its code) sound the same here, to the last bit
+# clips and the kept loop from an earlier version sound the same here, to the last bit: OLD=e_FM1v12 (1.0, the usual) or e_FM1v14 (1.1)
 from eng import *
+OLD=os.environ.get('OLD','e_FM1v12')
 F=0; NP=3840*61
 def ok(c,*a):
     global F; F+=not c; print('ok  ' if c else 'FAIL',*a)
@@ -11,7 +12,7 @@ def give(a,lib):
     e.x.hp_restore(); return e
 def store(e): e.x.hp_button(7,1); e.run(.6); e.x.hp_button(7,0); e.run(.2)
 def same(a,what,b=None,sec=9.):
-    p=[give(a,l) for l in('e_FM1v12','e_FM1')]
+    p=[give(a,l) for l in(OLD,'e_FM1')]
     q=[]
     for e in p:
         if b is None: e.tap(10); q.append(e.run(sec)); continue
@@ -19,7 +20,7 @@ def same(a,what,b=None,sec=9.):
     d=abs(q[0]-q[1]).max(); ok(d==0 and abs(q[0]).max()>.05,what,b,'biggest difference',float(d),'loud',round(float(abs(q[0]).max()),2))
 part=[int(v) for v in sys.argv[1:]] or range(7)
 for face in part:
-    a=E('e_FM1v12',40+face); [a.x.hp_turn(2,1,0) for i in range(face)]; r=random.Random(face)
+    a=E(OLD,40+face); [a.x.hp_turn(2,1,0) for i in range(face)]; r=random.Random(face)
     for g in range(8): a.x.hp_turn(1,1,0); a.run(.2); store(a)
     for g in range(4):      # riffs made new, a kit and sounds from elsewhere, another animal on one part
         a.x.hp_turn(0,1,1); a.run(.1); l=r.randrange(5); a.x.hp_button(l,1); a.x.hp_turn(r.choice([1,2]),r.choice([1,2]),0); a.x.hp_button(l,0); a.run(.1); store(a)

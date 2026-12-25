@@ -1,5 +1,15 @@
 # Changes
 
+## 1.2, 25 December 2026
+
+- **Effects land in time.** Hold an effect's key to set it up without a sound, let go, and it starts when the loop comes round:
+  the roll, build up, drop, both sweeps and each animal's own move. The loop is the longest one that is playing.
+- **Four effects start the moment you let go:** stutter, tape stop, echo and no kick.
+- **The fill** plays in the last bar before the loop comes round, so it leads into the start, and then ends by itself.
+- While an effect waits, its key winks and the screen counts down. Another tap calls it off, except for the build up.
+- Tap build up and drop one after the other for one loop of build up and then the drop.
+- Saved clips sound the same as before.
+
 ## 1.1, 24 December 2026
 
 - **Little hands mode, on from the start:** the black keys play notes in key instead of effects. **To get the effects back, hold
