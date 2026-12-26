@@ -304,22 +304,26 @@ function meet(f) {                                   // an animal's pictures, go
   im.src = CAST_PNG[f]; scenes[f] = SCENES[f]();
 }
 { let n = 0; const next = () => { if (n < CAST.length) { meet(n++); setTimeout(next, 120); } }; setTimeout(next, 400); }     // the others, once the page is up
-const face = (f, x, y, z = 26) => { if (faces[f]) g.drawImage(faces[f], x, y, z, z); };
+const face = (f, x, y, z = 26) => { reach(x, y, z, z); if (faces[f]) g.drawImage(faces[f], x, y, z, z); };
 
 const FONT = z => `900 ${z}px "Arial Black","Avenir Next Condensed","Barlow Condensed",Arial,sans-serif`;
 const cache = new Map();
 document.fonts?.addEventListener?.('loadingdone', () => cache.clear());   // letters drawn before the lettering arrived
-function wavy(t, x, y, z, col, wob = 2.6, ph = 0, fit = 228) {  // big rubbery letters
-  const id = t + z + col; let c = cache.get(id);
+let area = null;                                     // while a pop-up is measured: how far it reaches
+const reach = (x, y, w, h) => { if (area) { area[0] = Math.min(area[0], x); area[1] = Math.min(area[1], y); area[2] = Math.max(area[2], x + w); area[3] = Math.max(area[3], y + h); } };
+let roomy = 228;
+function wavy(t, x, y, z, col, wob = 2.6, ph = 0, fit = roomy) {  // big rubbery letters
+  const id = t + z + col + fit; let c = cache.get(id);
   if (!c) { c = document.createElement('canvas'); const q = c.getContext('2d'); q.font = FONT(z); let w = q.measureText(t).width; if (w > fit - 8) { z = z * (fit - 8) / w; q.font = FONT(z); w = q.measureText(t).width; }
     c.width = Math.ceil(w) + 10; c.height = Math.ceil(z * 1.3) + 8; const k = c.getContext('2d'); k.font = FONT(z); k.lineJoin = 'round'; k.lineWidth = z > 14 ? 7 : 5; k.strokeStyle = INK; k.fillStyle = col; k.strokeText(t, 5, z + 2); k.fillText(t, 5, z + 2);
     if (cache.size > 60) cache.clear(); cache.set(id, c); }
   const x0 = x === null ? (W - c.width) / 2 : x;
+  reach(x0 + 4, y + z * .28 - 2 - wob, c.width - 8, z * .72 + 6 + wob * 2);
   if (!wob) return void g.drawImage(c, Math.round(x0), y);
   for (let i = 0; i < c.width; i += 2) g.drawImage(c, i, 0, 2, c.height, Math.round(x0) + i, y + Math.round(wob * Math.sin(i / 9 + ph)), 2, c.height);
 }
-const text = (t, x, y, z, col, al = 'center') => { g.font = `800 ${z}px "Barlow Condensed","Avenir Next Condensed","Arial Narrow",Arial,sans-serif`; g.textAlign = al; g.fillStyle = col; g.fillText(t, x, y); };
-const box = (x, y, w, h, r, c) => { g.fillStyle = c; g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); g.fill(); };
+const text = (t, x, y, z, col, al = 'center') => { g.font = `800 ${z}px "Barlow Condensed","Avenir Next Condensed","Arial Narrow",Arial,sans-serif`; g.textAlign = al; g.fillStyle = col; if (area) { const w = g.measureText(t).width; reach(al === 'center' ? x - w / 2 : x, y - z * .8, w, z); } g.fillText(t, x, y); };
+const box = (x, y, w, h, r, c) => { reach(x, y, w, h); g.fillStyle = c; g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); g.fill(); };
 const code = v => { const k = (v - 1) % 12, m = (v - 1) / 12 | 0; return camelot(k, m) + (m ? 'B' : 'A'); };
 const keyName = () => `${camelot(d[28], d[29])}${d[29] ? 'B' : 'A'} / ${(d[29] ? MAJ : MIN)[d[28]]} ${SCALES[d[110]]}${d[58] ? '*' : ''}`;
 function keySign() {                                 // the key, on every page; * means there is more than one
@@ -350,32 +354,43 @@ function picture(now, dt) {
 }
 const soundName = (l, code) => { const p = code % 100, set = l === 4 && p >> 2 === 3 && d[126] & 512 ? 400 : l && p >> 2 === 4 && d[125] >> (3 + l) & 1 ? 300 : !l || d[126] >> (l - 1) & 1 ? 0 : p === 12 && (l === 2 || l === 3) && d[125] >> l & 1 ? 200 : 100; return (names[l]?.[set + p] || '') + (code > 99 ? ' ' + (code / 100 | 0) : ''); };
 const BARS = n => ({ 4: '¼ BAR', 8: '½ BAR', 16: '1 BAR', 32: '2 BARS', 64: '4 BARS' })[n] || '';
-function message(now) {                              // words only answer something you did. The instruments start at 202: nothing here may reach them
+// Everything that comes up over the picture sits on one solid panel with a white edge: it is drawn unseen first, to know how big the panel has to be
+function message(now) {
+  g.save(); roomy = 208; if (d[3] === 4) g.translate(0, -14);      // on the edit pages, clear of what the knobs say
+  area = [999, 999, -999, -999]; g.globalAlpha = 0; words(now); const [x0, y0, x1, y1] = area; area = null; g.globalAlpha = 1;
+  if (x1 > x0) { const low = d[3] === 4 ? 200 : 199; if (y1 + 7 > low) g.translate(0, low - y1 - 7);      // never over the instruments
+    const x = Math.max(3, x0 - 9), y = y0 - 7, w = Math.min(237, x1 + 9) - x, h = y1 + 7 - y; box(x, y, w, h, 11, '#fff'); box(x + 2, y + 2, w - 4, h - 4, 9, '#0e0b14'); words(now); }
+  roomy = 228; g.restore();
+}
+function words(now) {                              // words only answer something you did. The instruments start at 202: nothing here may reach them
   const [m, a, b, age] = d.slice(31, 35), t = now / 160, sign = soundSign(now);
-  if (sign) { wavy(sign, null, 134, 30, '#fff', 3, t); if (trouble) box(0, 180, 240, 18, 0, INK), text(trouble.slice(0, 48), 120, 192, 11, '#fff'); return; }
+  if (sign) { wavy(sign, null, 134, 30, '#fff', 3, t); if (trouble) box(0, 180, 240, 18, 0, '#3a3348'), text(trouble.slice(0, 48), 120, 192, 11, '#fff'); return; }
   if (d[35]) { if (now % 700 < 520) wavy('ADD IT?', null, 148, 38, LC[d[35] - 1], 3, t); return; }
   if (!m || age > (m === 5 ? 1500 : 1100)) {          // what the effect that is on is set to, and the one whose key is held
-    const f = d[135], q = (f & 255) - 1, h = f >> 16 & 1, on = (d[134] & 255) - 1, pill = (s, y) => { g.font = '800 14px "Barlow Condensed","Avenir Next Condensed","Arial Narrow",Arial,sans-serif'; const w = Math.ceil(g.measureText(s).width) + 18; box(120 - w / 2, y, w, 19, 9, '#0e0b14'); text(s, 120, y + 14.5, 14, '#ffe52e'); };
-    if (h) pill(timed(q) ? 'DRAG KEY: UP/DOWN %, SIDEWAYS SPEED' : 'DRAG KEY UP OR DOWN', 132); if (h) pill(`${moveName(q)} ${f >> 8 & 255}%`, 154); if (on >= 0) pill(`${moveName(on)} ${timing(on, (d[134] >> 8 & 255) - 8)}`, 176);
-    if (h && f >> 17 & 1 && d[0]) pill('LET GO TO START', 110); else if (!h && d[137]) { const n = d[137] >> 16, y = on >= 0 ? 154 : 176, who = moveName((d[137] >> 12 & 15) - 1); if (n > 16) pill(`${who} IN ${Math.ceil(n / 16)} BARS`, y); else { const k = Math.max(1, Math.ceil(n / 4)); pill(who, y - 22); box(74, y - 1, 92, 22, 10, '#0e0b14'); for (let i = 0; i < 4; i++) { if (4 - i === k) { g.fillStyle = '#ffe52e'; g.beginPath(); g.arc(87 + i * 22, y + 10, 10, 0, 7); g.fill(); } text(4 - i, 87 + i * 22, y + 15.5, 16, 4 - i === k ? INK : '#8d86a0'); } } }      // whole bars, then the beats of the last one
-    if (d[138]) pill('TAP PARTS TO LEAVE THEM OUT', 88); return; }      // it waits for its turn
+    const f = d[135], q = (f & 255) - 1, h = f >> 16 & 1, on = (d[134] & 255) - 1, L = [];
+    if (h) { if (f >> 17 & 1 && d[0]) L.push(q === 4 ? 'LET GO TO DROP' : 'LET GO TO START'); if (d[138]) L.push('TAP PARTS TO LEAVE THEM OUT'); if (q !== on && q !== 4) L.push(moveName(q)); }
+    let beats = 0; if (!h && d[137]) { const n = d[137] >> 16, who = moveName((d[137] >> 12 & 15) - 1); if (n > 16) L.push(`${who} IN ${Math.ceil(n / 16)} BARS`); else { beats = Math.max(1, Math.ceil(n / 4)); L.push(who, 0); } }      // it waits for its turn: whole bars, then the beats of the last one
+    if (on >= 0) L.push(`${moveName(on)} ${timing(on, (d[134] >> 8 & 255) - 8)}`);
+    if (h) L.push(`STRENGTH ${f >> 8 & 255}%`, timed(q) ? 'DRAG KEY: UP/DOWN %, SIDEWAYS SPEED' : 'DRAG KEY UP OR DOWN');
+    L.reverse().forEach((s, i) => { const y = 188 - i * 19; if (s) text(s, 120, y, i || !h ? 15 : 13, i || !h ? '#ffe52e' : '#fff'); else for (let k = 0; k < 4; k++) { const now = 4 - k === beats, x = 87 + k * 22; if (now) box(x - 9, y - 14, 18, 18, 9, '#ffe52e'); text(4 - k, x, y, 16, now ? INK : '#8d86a0'); } });
+    return; }
   const big = (x, c = "#ffe52e", z = 32) => wavy(x, null, 156, z, c, 3, t);
   if (m === 32) { const v = d[133]; box(24, 62, 192, 92, 10, '#0e0b14e0'); envCurve(36, 76, 168, 66, LC[a]); big(b === 0 ? 'ATTACK ' + ms(d[128]) : b === 4 ? 'RELEASE ' + ms(d[132]) : 'LENGTH ' + (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v), LC[a], 28); }
   const all = LC[a] || '#fff';                         // 5: every part at once
-  if (m === 34 || m === 35) { wavy(moveName(a), null, 122, 24, '#fff', 2, t); if (m === 34) big(b & 48 && age < 500 ? b & 16 ? (a === 1 ? 'FASTEST' : 'SHORTEST') : a === 1 ? 'SLOWEST' : 'LONGEST' : timing(a, (b & 15) - 8), '#ffe52e', 34); else { big(b + '%', '#ffe52e', 28); box(30, 187, 180, 12, 6, INK); box(33, 190, 174 * b / 100, 6, 3, '#ffe52e'); } }
-  if (m === 36) { wavy('LITTLE HANDS', null, 118, 28, '#ffe52e', 2, t); if (a === 2) { box(30, 160, 180, 14, 7, INK); box(33, 163, 174 * Math.min(100, b) / 100, 8, 4, '#ffe52e'); wavy(d[136] ? 'KEEP HOLDING: EFFECTS' : 'KEEP HOLDING: ON', null, 180, 18, '#fff', 0, t); } else { wavy(a ? 'ON' : 'OFF', null, 148, 36, '#fff', 2, t); if (!a) wavy('EFFECTS ARE BACK', null, 186, 16, '#fff', 0, t); } }
+  if (m === 34 || m === 35) { wavy(moveName(a), null, 122, 24, '#fff', 2, t); if (m === 34) big(b & 48 && age < 500 ? b & 16 ? (a === 1 ? 'FASTEST' : 'SHORTEST') : a === 1 ? 'SLOWEST' : 'LONGEST' : timing(a, (b & 15) - 8), '#ffe52e', 34); else { big(b + '%', '#ffe52e', 28); box(30, 187, 180, 12, 6, '#3a3348'); box(33, 190, 174 * b / 100, 6, 3, '#ffe52e'); } }
+  if (m === 36) { wavy('LITTLE HANDS', null, 118, 28, '#ffe52e', 2, t); if (a === 2) { box(30, 160, 180, 14, 7, '#3a3348'); box(33, 163, 174 * Math.min(100, b) / 100, 8, 4, '#ffe52e'); wavy(d[136] ? 'KEEP HOLDING: EFFECTS' : 'KEEP HOLDING: ON', null, 180, 18, '#fff', 0, t); } else { wavy(a ? 'ON' : 'OFF', null, 148, 36, '#fff', 2, t); if (!a) wavy('EFFECTS ARE BACK', null, 186, 16, '#fff', 0, t); } }
   if (m === 37) big(LAYERS[a] + (b ? ' COMES BACK' : ' STAYS OUT'), b ? LC[a] : '#fff', 26); else if (m === 38) big('CANCELLED'); else if (m === 39) { big(a ? 'HIGH MID LOW' : 'TONE BOUNCE', '#ffe52e', 28); wavy(a ? 'TAP TRACK TO GO BACK' : 'AND REVERB', null, 130, 16, '#fff', 0, t); } else if (m === 43) big('RIFF ' + (a > 0 ? '+' : a < 0 ? '−' : '') + Math.abs(a) + (a ? ' OCTAVE' + (Math.abs(a) > 1 ? 'S' : '') : ' AS WRITTEN'), LC[b], 26);
   if (m === 40 || m === 41) { const l = d[140] >> 8 & 7, on = LC[l] || '#ffe52e'; box(24, 118, 192, 62, 10, '#0e0b14e0'); text('DELAY', 120, 134, 14, '#fff'); [[['¼', '½', '¾', '1'][d[141] - 1] + ' BEAT', m === 41], [(d[140] & 127) + '%', m === 40]].forEach(([s, now], i) => { box(30 + i * 92, 140, 88, 32, 8, now ? on : '#2b2636'); text(s, 74 + i * 92, 163, 21, now ? INK : '#cfc6dd'); }); }      // both values, the one that moved in colour
-  if (m === 42) { big('REVERB ' + b + '%', LC[a], 28); box(30, 187, 180, 12, 6, INK); box(33, 190, 174 * b / 100, 6, 3, LC[a]); }
+  if (m === 42) { big('REVERB ' + b + '%', LC[a], 28); box(30, 187, 180, 12, 6, '#3a3348'); box(33, 190, 174 * b / 100, 6, 3, LC[a]); }
   if (m === 33) big(LAYERS[a] + (b ? ' ON' : ' OFF'), b ? LC[a] : '#fff');
   if (m === 1) big(a + ' BPM'); else if (m === 2) big('SAVED'); else if (m === 4) big(BARS(b), LC[a]); else if (m === 5) big(soundName(a, b), LC[a], 28);
   else if (m === 6) big('ADDED', LC[a]); else if (m === 7) big(a === 8 ? d[136] ? 'HOLD FOR EFFECTS' : 'HOLD: LITTLE HANDS' : 'HOLD TO EDIT', '#fff', 26);
-  else if (m === 8) { box(40, 176, 160, 20, 10, INK); const v = b === 64 && a > 3 ? .5 : b / 127; if (a > 3) wavy(['HIGH', 'MID', 'LOW'][a - 4], null, 140, 26, '#fff', 2, t); if (a === 1 || a > 3) { box(118, 180, 4, 12, 0, '#8d86a0'); box(v < .5 ? 44 + 152 * v : 120, 180, Math.max(3, Math.abs(v - .5) * 152), 12, 5, '#ffe52e'); } else box(44, 180, 152 * v + 2, 12, 6, '#ffe52e'); }
+  else if (m === 8) { box(40, 176, 160, 20, 10, '#3a3348'); const v = b === 64 && a > 3 ? .5 : b / 127; wavy(['ENERGY', 'TONE', 'BOUNCE', 'REVERB', 'HIGH', 'MID', 'LOW'][a] || '', null, 140, 26, '#fff', 2, t); if (a === 1 || a > 3) { box(118, 180, 4, 12, 0, '#8d86a0'); box(v < .5 ? 44 + 152 * v : 120, 180, Math.max(3, Math.abs(v - .5) * 152), 12, 5, '#ffe52e'); } else box(44, 180, 152 * v + 2, 12, 6, '#ffe52e'); }
   else if (m === 9) big(grooveName(d[59], a)); else if (m === 10) big('FRESH!', all); else if (m === 11) big('TWIST', all); else if (m === 12) big('BACK', all); else if (m === 13) big('SWAPPED'); else if (m === 16) big(LAYERS[a], LC[a]); else if (m === 17) big(b & 1 ? b & 2 ? 'BUSIEST' : 'BUSIER' : b & 2 ? 'SIMPLEST' : 'SIMPLER', LC[a]);
   else if (m === 20) big(['UNDONE', 'REDONE', 'NOTHING TO UNDO', 'NOTHING TO REDO'][a], '#fff', 26); else if (m === 21) big(a ? ['', 'ALL 64 ARE FULL', 'REMOVED', 'TURN A KNOB FIRST'][a] : 'KEPT AS YOURS', LC[d[2]], 26);
   else if (m === 22) big(SCALES[a].toUpperCase(), '#ffe52e', 26); else if (m === 23) big(CAST[a].name + '’S CHORDS', CAST[a].acc, 26); else if (m === 24) big(a ? names[0][(a - 1 >> 1) * 4 + (a - 1 & 1)] : 'OWN KIT', LC[0], 26); else if (m === 26) big(b ? 'OWN KEY' : 'FOLLOWS THE SONG', LC[a], 26); else if (m === 28) big(a === 1 && b < 2 ? ['OFF-BEAT', 'PUMPING'][b] : 'RIFF ' + (b + 1), LC[a]); else if (m === 31) big(a ? `OCTAVE ${a > 0 ? '+' : '-'}${Math.abs(a)}` : 'OCTAVE 0', LC[b]); else if (m === 30) big(`REVERB ${a}%`); else if (m === 29) big(['NO SNARE', 'SNARE'][a], LC[0]); else if (m === 27) big('NO ROOM FOR MORE', '#fff', 24);
   else if (m === 18) { wavy(CAST[a].name, null, 108, 44, CAST[a].acc, 4, t); wavy(CAST[a].style, null, 162, 20, '#fff', 0); } else if (m === 19) { face(b, 100, 82, 40); wavy(CAST[b].name, null, 124, 28, LC[a], 3, t); wavy(CAST[b].style, null, 163, 18, '#fff', 0); }
-  else if (m === 15) { wavy(LAYERS[a], null, 146, 24, LC[a], 3, t); box(30, 184, 180, 15, 7, INK); box(33, 187, 174 * b / 63 + 1, 9, 4, LC[a]); g.fillStyle = '#fff'; g.fillRect(33 + 174 * 40 / 63, 185, 2, 13); }
+  else if (m === 15) { wavy(LAYERS[a], null, 146, 24, LC[a], 3, t); box(30, 184, 180, 15, 7, '#3a3348'); box(33, 187, 174 * b / 63 + 1, 9, 4, LC[a]); g.fillStyle = '#fff'; g.fillRect(33 + 174 * 40 / 63, 185, 2, 13); }
 }
 function mainPage(now) {
   const F = d[59]; wavy(CAST[F].name, 4, 2, 21, CAST[F].acc, calm.matches ? 0 : 2.4, calm.matches ? 0 : now / 400);
@@ -393,14 +408,14 @@ function mainPage(now) {
   message(now);
 }
 function setupPage() {
-  g.fillStyle = '#14101cc8'; g.fillRect(0, 0, 240, 240); const own = d[85], v = own && d[104 + own], k = v ? (v - 1) % 12 : d[28], maj = v ? (v - 1) / 12 | 0 : d[29], n = camelot(k, maj), hue = i => `hsl(${i * 30} 95% ${62}%)`;
+  g.fillStyle = '#14101cec'; g.fillRect(0, 0, 240, 240); const own = d[85], v = own && d[104 + own], k = v ? (v - 1) % 12 : d[28], maj = v ? (v - 1) / 12 | 0 : d[29], n = camelot(k, maj), hue = i => `hsl(${i * 30} 95% ${62}%)`;
   for (let ring = 0; ring < 2; ring++) for (let i = 1; i <= 12; i++) { const a0 = (i - .5) * Math.PI / 6 - Math.PI / 2, on = i === n && ring === maj, r1 = ring ? 94 : 70, r0 = ring ? 71 : 47; g.beginPath(); g.arc(120, 100, r1 + (on ? 5 : 0), a0 + .02, a0 + Math.PI / 6 - .02); g.arc(120, 100, r0, a0 + Math.PI / 6 - .02, a0 + .02, true); g.closePath(); g.fillStyle = on ? '#fff' : hue(i); g.globalAlpha = on ? 1 : ring === maj ? .95 : .4; g.fill(); g.globalAlpha = 1;
     const am = a0 + Math.PI / 12, rm = (r0 + r1) / 2; text(i + (ring ? 'B' : 'A'), 120 + rm * Math.cos(am), 104 + rm * Math.sin(am), 12, INK); }
   text(n + (maj ? 'B' : 'A'), 120, 103, 30, '#fff'); text((maj ? MAJ : MIN)[k] + (own ? '' : ' ' + SCALES[d[110]]), 120, 121, own || d[110] > 1 ? 12 : 14, '#ffe52e'); if (own) text(v ? LAYERS[own] : 'FOLLOWS', 120, 78, 13, LC[own]); if (d[58]) text('*', 148, 103, 26, '#ffe52e');
   ['KEY', maj ? 'MAJOR' : 'MINOR', own ? v ? 'OWN KEY' : 'FOLLOWS' : d[27] + ' BPM'].forEach((t, i) => { box(2 + i * 60, 214, 56, 22, 4, '#ffe52e'); text(t, 30 + i * 60, 230, 13, INK); });
 }
 function shelfPage(now) {
-  g.fillStyle = '#14101cb0'; g.fillRect(0, 0, 240, 240); const used = d[51], perf = d[52], play = (d[39] << 24 >> 24), t = now / 200;
+  g.fillStyle = '#14101cec'; g.fillRect(0, 0, 240, 240); const used = d[51], perf = d[52], play = (d[39] << 24 >> 24), t = now / 200;
   const F = d[61]; wavy(d[47] ? 'SWAP WHICH?' : CAST[F].name + '’S CLIPS', null, 40, 27, CAST[F].acc, 3, t); face(F, 6, 2, 38); wavy(CAST[F].style, 46, 10, 13, '#fff', 0);
   for (let i = 0; i < CAST.length; i++) { g.fillStyle = d[63] >> i & 1 ? CAST[i].acc : '#6d6480'; g.beginPath(); g.arc(87 + i * 11, 184, i === F ? 5 : 3, 0, 7); g.fill(); }
   for (let i = 0; i < 16; i++) { const x = 4 + (i % 8) * 29.2, y = 82 + (i >> 3) * 46, on = used >> i & 1, c = LC[(i * 2 + (i >> 3)) % 5], up = i === play ? 4 * Math.sin(t * 2) : 0; box(x, y + up, 26, 40, 6, on ? c : '#2b2636'); if (on) { g.fillStyle = INK; if (perf >> i & 1) { g.beginPath(); for (let k = 0; k < 10; k++) { const r = k & 1 ? 4 : 10, a = k * Math.PI / 5 - Math.PI / 2; g.lineTo(x + 13 + r * Math.cos(a), y + up + 20 + r * Math.sin(a)); } g.fill(); } else { g.beginPath(); g.arc(x + 13, y + up + 20, 8, 0, 7); g.fill(); g.fillStyle = c; g.beginPath(); g.arc(x + 13, y + up + 20, 3.5, 0, 7); g.fill(); } const w = d[64 + i]; let n = 0; for (let l = 0; l < 5; l++) { const f = w >> l * 3 & 7; if (f !== F && !n) { n = 1; face(f, x + 6, y + up + 24, 16); } } } }
@@ -423,7 +438,7 @@ function envCurve(x, y, w, h, c) {
 const noteName = m => (d[29] ? MAJ : MIN)[m % 12];
 const chordName = deg => { const s = SEMI[d[110]], at = k => s[k % 7] + 12 * (k / 7 | 0), t = at(deg + 2) - at(deg), f = at(deg + 4) - at(deg); return noteName(d[28] + s[deg]) + (f === 6 ? '°' : f === 8 ? '+' : t === 3 ? 'm' : ''); };
 function editPage(now) {
-  g.fillStyle = '#14101cc4'; g.fillRect(0, 0, 240, 240); const p = d[80], sel = d[2], c = LC[sel], touching = keysDown.size > 0, sus = p === 5 && btn[sel]?.classList.contains('down'), lab = editKnobs(p, sel, touching, sus), t = now / 300;
+  g.fillStyle = '#14101cec'; g.fillRect(0, 0, 240, 240); const p = d[80], sel = d[2], c = LC[sel], touching = keysDown.size > 0, sus = p === 5 && btn[sel]?.classList.contains('down'), lab = editKnobs(p, sel, touching, sus), t = now / 300;
   wavy(['STEPS', 'SOUND', 'SHAPE', 'CHORDS', 'KIT', 'ENVELOPE'][p] + (!p && sel && d[142] ? ' ' + (d[142] > 0 ? '+' : '−') + Math.abs(d[142]) : ''), 5, 3, 25, c, calm.matches ? 0 : 2, t);
   const cell = i => [4 + (i % 8) * 29.2, 62 + (i >> 3) * 54], sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v), val = ['', '', '', ''];
   if (p === 0) {
@@ -451,7 +466,7 @@ function editPage(now) {
   message(now);
 }
 function keepPage(now) {
-  g.fillStyle = '#14101cb0'; g.fillRect(0, 0, 240, 240); const n = d[36] & 255, have = d[36] >> 8; wavy('KEEP', null, 38, 36, '#ffe52e', 3, now / 200);
+  g.fillStyle = '#14101cec'; g.fillRect(0, 0, 240, 240); const n = d[36] & 255, have = d[36] >> 8; wavy('KEEP', null, 38, 36, '#ffe52e', 3, now / 200);
   for (let i = 0; i < 4; i++) { box(12 + i * 55, 92, 50, 66, 8, i < n ? '#ffe52e' : i < have ? '#6a5a8a' : '#2b2636'); text(i + 1, 37 + i * 55, 136, 32, i < n ? INK : '#fff8'); }
   text(n === 1 ? 'the last bar' : `the last ${n} bars`, 120, 190, 18, '#fff');
 }

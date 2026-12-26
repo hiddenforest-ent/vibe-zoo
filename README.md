@@ -146,7 +146,7 @@ new song, animal or riff comes in on the next bar, so the beat never trips.
 
 **The mixer: tap ARP.** KNOB1 to KNOB4 become energy, high, mid and low, to turn the highs, mids and lows of the whole song up
 or down. The middle is normal, all the way down takes that band out, and all the way up makes it twice as loud. Another tap on
-**ARP** brings tone, bounce and reverb back to the knobs. Your mix stays, also over new songs and clips, until you switch off
+**ARP** brings tone, bounce and reverb back to the knobs. While the mixer is on, the screen shows H, M and L under ALGORITHM. Your mix stays, also over new songs and clips, until you switch off
 or tap **HOME** twice.
 
 **Delay for one part:** hold its button and turn **KNOB2**. A slow click changes the delay's time: 1/4, 1/2, 3/4 or 1 beat. A spin

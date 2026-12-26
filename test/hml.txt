@@ -1,0 +1,65 @@
+# H, M, L under ALGORITHM: only while the mixer's knobs are on, and clear of everything else
+wait 700
+press ARP
+wait 2300
+release ARP
+turn PRESET 6
+tap PLAY
+wait 2500
+shot p0.png
+tap ARP
+wait 200
+shot p1.png
+wait 1400
+shot p2.png
+turn K2 5
+turn K4 -30
+wait 200
+shot p3.png
+wait 1400
+shot p4.png
+key b3 down
+wait 60
+key b3 up
+wait 1300
+shot p5.png
+wait 500
+key b4 down
+wait 60
+key b4 up
+wait 1300
+shot p6.png
+wait 9000
+key b1 down
+wait 900
+shot p7.png
+key b1 up
+wait 1300
+shot p8.png
+key b5 down
+key b5 up
+wait 200
+shot p13.png
+wait 3000
+turn SELECT 1
+wait 300
+shot p9.png
+wait 4000
+press LFO
+wait 700
+shot p10.png
+release LFO
+wait 1400
+press SEL
+turn SELECT 1
+wait 200
+release SEL
+press FX
+turn SELECT 2
+wait 200
+release FX
+wait 1500
+shot p11.png
+tap ARP
+wait 1500
+shot p12.png

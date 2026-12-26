@@ -196,11 +196,18 @@ static void cap(int32_t x, int32_t y, const char *s)         /* a white cap with
 {
     int32_t w = text_wide(&F_SM, s) + 14; if (!*s) return; box(x - w / 2 - 2, y - 2, w + 4, 21, 7, C_INK); box(x - w / 2, y, w, 17, 5, 0xffffff); mid(&F_SM, x, y - 1, s, C_INK);
 }
-static int32_t up_, mx_ = 120;                             /* how far the words move up while the knobs' boxes are there, and their middle */
-static void big(const char *s, int32_t y, uint32_t rgb)    /* across the middle, as big as fits, on a dark plate so nothing behind makes it hard to read */
+/* whatever comes up over something else has this under it: solid and dark, with a thin light edge, so it is plain what is on top. pop_cap:
+ * the name of the control that was used, which goes into the panel's top */
+static const char *pop_cap; static uint8_t flat_;
+static void pop(int32_t x, int32_t y, int32_t w, int32_t h)
 {
-    const font_t *f = text_wide(&F_BIG, s) <= 214 - 2 * (mx_ - 120) ? &F_BIG : text_wide(&F_MID, s) <= (mx_ > 120 ? 152 : 222) ? &F_MID : &F_NAME; int32_t w = text_wide(f, s); y -= up_;
-    box(mx_ - w / 2 - 9, y + 2, w + 18, 42, 12, 0x0e0b14); letters(f, mx_ - w / 2, y + (f == &F_BIG ? 0 : f == &F_MID ? 6 : 12), s, rgb);
+    if (pop_cap) { y -= 21; h += 21; } box(x, y, w, h, 12, 0xffffff); box(x + 2, y + 2, w - 4, h - 4, 10, 0x0e0b14); if (pop_cap) cap(x + w / 2, y + 5, pop_cap);
+}
+static int32_t up_, mx_ = 120;                             /* how far the words move up while the knobs' boxes are there, and their middle */
+static void big(const char *s, int32_t y, uint32_t rgb)    /* as big as fits, on a panel. On the main page beside the boxes on the left, if there is room for it */
+{
+    int32_t mx = mx_ == 120 && !d[3] && text_wide(&F_NAME, s) <= 150 ? 151 : mx_, w, p; const font_t *f = text_wide(&F_BIG, s) <= 214 - 2 * (mx - 120) ? &F_BIG : text_wide(&F_MID, s) <= (mx > 120 ? 152 : 222) ? &F_MID : &F_NAME; w = text_wide(f, s); y -= up_;
+    p = w + 18; if (pop_cap && text_wide(&F_SM, pop_cap) + 22 > p) p = text_wide(&F_SM, pop_cap) + 22; if (!flat_) { int32_t x = mx - p / 2; if (x + p > 239) x = 239 - p; pop(x, y + 2, p, 42); mx = x + p / 2; } letters(f, mx - w / 2, y + (f == &F_BIG ? 0 : f == &F_MID ? 6 : 12), s, rgb);
 }
 static char *cat(char *o, const char *s) { while (*s) *o++ = *s++; *o = 0; return o; }
 static char *num(char *o, int32_t v) { char t[8]; int n = 0; if (v < 0) { *o++ = '-'; v = -v; } do t[n++] = (char)('0' + v % 10); while ((v /= 10) && n < 7); while (n) *o++ = t[--n]; *o = 0; return o; }
@@ -221,7 +228,7 @@ static uint16_t out_(uint32_t c) { return px_of(dim_ ? mix(c, C_INK, dim_) : c);
 static void picture_set(uint32_t now, float dt)
 {
     int32_t playing = d[0], building = d[38] >> 16 & 1, dropping = d[38] >> 17 & 1, beat = d[1] >> 2, F, i; float kick = (float)d[37] * .001f;
-    static const uint8_t DIM[5] = {0, 200, 176, 176, 196}; dim_ = DIM[d[3] < 5 ? d[3] : 0]; F = shown = d[59];
+    static const uint8_t DIM[5] = {0, 236, 236, 236, 236}; dim_ = DIM[d[3] < 5 ? d[3] : 0]; F = shown = d[59];
     if (was_drop && !dropping && playing) hands = 1.f; was_drop = (uint8_t)dropping; hands -= dt * .28f; if (hands < 0) hands = 0;
     pose = 5; if (playing) pose = hands > 0 ? 3 : building ? 4 : (d[15] & 3) == 1 || (d[16] & 3) == 1 ? 1u + (uint32_t)(d[1] >> (F == 3 ? 2 : 1) & 1) : F && beat & 1 ? 1u + (uint32_t)(beat >> 1 & 1) : 0;
     if (d[6] && d[2] && d[3] == 0) { uint32_t k = (uint32_t)d[6] & 0xffffu; int n = 0; while (k >>= 1) n++; pose = 1u + (uint32_t)(~n & 1); }
@@ -281,30 +288,30 @@ static const char *move_name(int32_t m) { return m == 10 ? CAST[d[59]].sig : MOV
 static int32_t held_(void) { int32_t i; for (i = 0; i < 5; i++) if (in.btn >> i & 1u) return i; return -1; }
 static int32_t peek(void) { return plat_ms() - in.held_t > 400u ? held_() : -1; }      /* an instrument held for longer than a tap */
 static int touching(void) { static const uint8_t WK[16] = PLAT_WHITE_KEYS; int i; for (i = 0; i < 16; i++) if (in.keys >> WK[i] & 1u) return 1; return 0; }
-static void message(uint32_t now)                          /* words only answer something you did. The instruments start at 202: nothing here may reach them */
+static void message_(uint32_t now)                          /* words only answer something you did. The instruments start at 202: nothing here may reach them */
 {
     int32_t m = d[31], a = d[32], b = d[33], age = d[34]; uint32_t c = a >= 0 && a < 5 ? LC[a] : C_YEL; char s[32], *o;
-    if ((int32_t)(note_until - now) > 0) { rect(0, 140, 240, 54, C_INK); mid(&F_MID, 120, note_b[0] ? 136 : 148, note_a, 0xffffff); mid(&F_SM, 120, 170, note_b, C_YEL); return; }
+    if ((int32_t)(note_until - now) > 0) { rect(0, 138, 240, 58, 0xffffff); rect(0, 140, 240, 54, 0x0e0b14); mid(&F_MID, 120, note_b[0] ? 136 : 148, note_a, 0xffffff); mid(&F_SM, 120, 170, note_b, C_YEL); return; }
     if (!m || age > (m == 5 ? 1500 : 1100)) return;
-    if (m != 33 && m != 32 && m != 14 && m != 25 && (uint32_t)age + 1500u > now - used_t) cap(m == 15 || m == 8 || m == 38 || m == 39 || m == 43 || m == 44 || m == 45 || m == 46 ? 151 : d[3] ? 120 : clamp(74 + text_wide(&F_SM, used) / 2, 120, 160), m == 15 || m == 38 || m == 39 || m == 43 || m == 46 ? 106 : m == 44 || m == 45 ? 85 : m == 8 ? 122 : m == 18 ? 88 : m == 19 ? 58 : 136 - up_, used);
+    pop_cap = m != 33 && m != 14 && m != 25 && *used && (uint32_t)age + 1500u > now - used_t ? used : 0;
     switch (m) {
     case 1: cat(num(s, a), " BPM"); big(s, 154, C_YEL); break;
     case 2: big("SAVED", 154, C_YEL); break;
     case 4: big(b == 4 ? "\x04 BAR" : b == 8 ? "\x03 BAR" : b == 16 ? "1 BAR" : b == 32 ? "2 BARS" : "4 BARS", 154, c); break;
     case 5: big(sound_name(a, b), 154, c); break;
     case 6: big("ADDED", 154, c); break;
-    case 7: if (a == 8) { box(68, 126, 166, 56, 12, 0x0e0b14); mid(&F_SM, 151, 131, "HOLD ARP FOR", 0xffffff); mid(&F_MID, 151, 150, d[136] ? "EFFECTS" : "LITTLE HANDS", C_YEL); } else big("HOLD TO EDIT", 154, 0xffffff); break;
-    case 8: { static const char *const K[7] = {"ENERGY", "TONE", "BOUNCE", "REVERB", "HIGH", "MID", "LOW"}; box(68, 142, 166, 54, 12, 0x0e0b14); mid(&F_MID, 151, 142, K[a % 7], C_YEL); } box(74, 174, 154, 18, 9, 0x3a3348); if (a == 1 || a > 3) { rect(149, 178, 4, 12, 0x8d86a0); if (b < 64) box(78 + 146 * b / 127, 178, clamp((64 - b) * 146 / 127, 3, 77), 12, 5, C_YEL); else box(151, 178, clamp((b - 64) * 146 / 127, 3, 77), 12, 5, C_YEL); } else box(78, 178, 146 * b / 127 + 2, 12, 6, C_YEL); break;
+    case 7: if (a == 8) { pop(68, 126, 166, 56); mid(&F_SM, 151, 131, "HOLD ARP FOR", 0xffffff); mid(&F_MID, 151, 150, d[136] ? "EFFECTS" : "LITTLE HANDS", C_YEL); } else big("HOLD TO EDIT", 154, 0xffffff); break;
+    case 8: { static const char *const K[7] = {"ENERGY", "TONE", "BOUNCE", "REVERB", "HIGH", "MID", "LOW"}; pop(68, 142 - up_, 166, 54); mid(&F_MID, 151, 142 - up_, K[a % 7], C_YEL); } box(74, 174 - up_, 154, 18, 9, 0x3a3348); if (a == 1 || a > 3) { rect(149, 178 - up_, 4, 12, 0x8d86a0); if (b < 64) box(78 + 146 * b / 127, 178 - up_, clamp((64 - b) * 146 / 127, 3, 77), 12, 5, C_YEL); else box(151, 178 - up_, clamp((b - 64) * 146 / 127, 3, 77), 12, 5, C_YEL); } else box(78, 178 - up_, 146 * b / 127 + 2, 12, 6, C_YEL); break;
     case 9: big(groove_name(d[59], a), 154, C_YEL); break;
     case 10: big("FRESH!", 154, c); break;
     case 11: big("TWIST", 154, c); break;
     case 12: big("BACK", 154, c); break;
     case 13: big("SWAPPED", 154, C_YEL); break;
-    case 15: box(68, 126, 166, 56, 12, 0x0e0b14); mid(&F_MID, 151, 128, LAYER[a], c); box(74, 164, 154, 15, 7, 0x3a3348); box(77, 167, 148 * b / 63 + 1, 9, 4, c); rect(77 + 148 * 40 / 63, 165, 2, 13, 0xffffff); break;
+    case 15: pop(68, 126, 166, 56); mid(&F_MID, 151, 128, LAYER[a], c); box(74, 164, 154, 15, 7, 0x3a3348); box(77, 167, 148 * b / 63 + 1, 9, 4, c); rect(77 + 148 * 40 / 63, 165, 2, 13, 0xffffff); break;
     case 16: big(LAYER[a], 154, c); break;
     case 17: big(b & 1 ? b & 2 ? "BUSIEST" : "BUSIER" : b & 2 ? "SIMPLEST" : "SIMPLER", 154, c); break;
-    case 18: mid(&F_BIG, 120, 106, CAST[a].name, CAST[a].acc); mid(&F_MID, 120, 150, CAST[a].style, 0xffffff); break;
-    case 19: face(b, 100, 78, 2); mid(&F_MID, 120, 120, CAST[b].name, c); mid(&F_MID, 120, 152, CAST[b].style, 0xffffff); break;
+    case 18: pop(8, 128, 224, 70); mid(&F_BIG, 120, 125, CAST[a].name, CAST[a].acc); mid(&F_MID, 120, 164, CAST[a].style, 0xffffff); break;
+    case 19: pop(20, 78, 200, 104); face(b, 100, 78, 2); mid(&F_MID, 120, 120, CAST[b].name, c); mid(&F_MID, 120, 152, CAST[b].style, 0xffffff); break;
     case 20: { static const char *const U[4] = {"UNDONE", "REDONE", "NOTHING TO UNDO", "NOTHING TO REDO"}; big(U[a & 3], 154, 0xffffff); break; }
     case 21: { static const char *const U[4] = {"KEPT AS YOURS", "ALL 64 ARE FULL", "REMOVED", "TURN A KNOB FIRST"}; big(U[a & 3], 154, LC[d[2]]); break; }
     case 22: { static const char *const U[6] = {"MINOR", "MAJOR", "DORIAN", "PHRYGIAN", "MIXOLYDIAN", "HARMONIC MINOR"}; big(U[a % 6], 154, C_YEL); break; }
@@ -316,26 +323,27 @@ static void message(uint32_t now)                          /* words only answer 
     case 29: big(a ? "SNARE ON" : "SNARE OFF", 154, LC[0]); break;
     case 30: cat(num(cat(s, "REVERB "), a), "%"); big(s, 154, C_YEL); break;
     case 31: sign_(cat(s, "OCTAVE "), a); big(s, 154, LC[b]); break;
-    case 32: box(68, 48, 168, 90, 10, 0x0e0b14); env_draw(c); o = cat(s, b == 0 ? "ATTACK " : b == 4 ? "RELEASE " : "LENGTH "); if (b == 5) sign_(o, d[133]); else ms_(o, d[b == 0 ? 128 : 132]); big(s, 154, c); cap(166, 52, used); break;
+    case 32: { int32_t was = mx_; pop_cap = 0; pop(66, 44, 172, 140); env_draw(c); pop_cap = used; mx_ = 151; flat_ = 1; o = cat(s, b == 0 ? "ATTACK " : b == 4 ? "RELEASE " : "LENGTH "); if (b == 5) sign_(o, d[133]); else ms_(o, d[b == 0 ? 128 : 132]); big(s, 140 + up_, c); cap(166, 50, used); flat_ = 0; mx_ = was; break; }
     case 34: if (a == 4) big(MOVE[a], 154, C_YEL); else { cat(cat(s, a == 10 ? CAST[d[59]].sig : MOVE[a]), b ? " ON" : " OFF"); big(s, 154, b ? C_YEL : 0xffffffu); } break;
     case 35: cat(cat(s, LAYER[a]), b ? " ON" : " OFF"); big(s, 154, b ? c : 0xffffffu); break;
     case 36: cat(cat(s, drum_name(a & 15)), b == 2 ? "" : b ? " ON" : " OFF"); big(s, 154, b ? LC[0] : 0xffffffu); break;
     case 37: { static const char *const U[5] = {"PRESS PLAY/STOP", "NOTHING TO KEEP YET", "NO OCTAVES ON DRUMS", "KNOBS RESET", "PLAY SOMETHING FIRST"}; big(U[a % 5], 154, 0xffffff); break; }
-    case 38: { const char *v = b & 48 && d[34] < 500 ? b & 16 ? a < 2 ? "FASTEST" : "SHORTEST" : a < 2 ? "SLOWEST" : "LONGEST" : timing(a, (b & 15) - 8); int w = text_wide(&F_BIG, v) <= 156; box(68, 126, 166, 70, 12, 0x0e0b14); mid(&F_SM, 151, 129, move_name(a), 0xffffff); mid(w ? &F_BIG : &F_MID, 151, w ? 150 : 156, v, C_YEL); break; }
-    case 39: box(68, 126, 166, 70, 12, 0x0e0b14); mid(&F_SM, 151, 127, move_name(a), 0xffffff); cat(num(cat(s, "STRENGTH "), b), "%"); mid(&F_SM, 151, 147, s, C_YEL); box(74, 174, 154, 18, 9, 0x3a3348); box(78, 178, 146 * b / 100, 12, 6, C_YEL); break;
-    case 40: box(68, 126, 166, 70, 12, 0x0e0b14); mid(&F_MID, 151, 128, "LITTLE HANDS", C_YEL);      /* 2: ARP is held for it, and how far that is */
+    case 38: { const char *v = b & 48 && d[34] < 500 ? b & 16 ? a < 2 ? "FASTEST" : "SHORTEST" : a < 2 ? "SLOWEST" : "LONGEST" : timing(a, (b & 15) - 8); int w = text_wide(&F_BIG, v) <= 156; pop(68, 126, 166, 70); mid(&F_SM, 151, 129, move_name(a), 0xffffff); mid(w ? &F_BIG : &F_MID, 151, w ? 150 : 156, v, C_YEL); break; }
+    case 39: pop(68, 126, 166, 70); mid(&F_SM, 151, 127, move_name(a), 0xffffff); cat(num(cat(s, "STRENGTH "), b), "%"); mid(&F_SM, 151, 147, s, C_YEL); box(74, 174, 154, 18, 9, 0x3a3348); box(78, 178, 146 * b / 100, 12, 6, C_YEL); break;
+    case 40: pop(68, 126, 166, 70); mid(&F_MID, 151, 128, "LITTLE HANDS", C_YEL);      /* 2: ARP is held for it, and how far that is */
         if (a == 2) { mid(&F_SM, 151, 153, d[136] ? "KEEP HOLDING: EFFECTS" : "KEEP HOLDING: ON", 0xffffff); box(74, 175, 154, 15, 7, 0x3a3348); box(77, 178, 9 + 139 * clamp(b, 0, 100) / 100, 9, 4, C_YEL); } else if (a) mid(&F_BIG, 151, 154, "ON", 0xffffff); else { mid(&F_MID, 151, 150, "OFF", 0xffffff); mid(&F_SM, 151, 174, "EFFECTS ARE BACK", 0xffffff); } break;
     case 41: cat(cat(s, LAYER[a]), a & 1 || a == 4 ? b ? " COMES BACK" : " STAYS OUT" : b ? " COME BACK" : " STAY OUT"); big(s, 154, b ? c : 0xffffffu); break;      /* picked for the drop */
-    case 43: box(68, 126, 166, 70, 12, 0x0e0b14); mid(&F_SM, 151, 127, "KNOB2 TO KNOB4 ARE", 0xffffff); mid(&F_SM, 151, 148, a ? "HIGH, MID, LOW" : "TONE, BOUNCE, REVERB", C_YEL); mid(&F_XS, 151, 174, a ? "TAP ARP TO GO BACK" : "TAP ARP FOR THE MIXER", 0xa49bb5u); break;
-    case 44: case 45: { int32_t i, t = m == 45; c = LC[(d[140] >> 8 & 7) % 5]; box(68, 105, 166, 81, 12, 0x0e0b14); cat(num(cat(s, "DELAY "), d[140] & 127), "%"); mid(&F_MID, 151, 106, s, t ? 0xffffffu : c); box(74, 134, 154, 11, 5, 0x3a3348); if (d[140] & 127) box(77, 137, 148 * (d[140] & 127) / 100 + 1, 5, 2, t ? 0xa49bb5u : c);      /* both of them, the one that changed in the instrument's colour */
+    case 43: pop(68, 126, 166, 70); mid(&F_SM, 151, 127, "KNOB2 TO KNOB4 ARE", 0xffffff); mid(&F_SM, 151, 148, a ? "HIGH, MID, LOW" : "TONE, BOUNCE, REVERB", C_YEL); mid(&F_XS, 151, 174, a ? "TAP ARP TO GO BACK" : "TAP ARP FOR THE MIXER", 0xa49bb5u); break;
+    case 44: case 45: { int32_t i, t = m == 45; c = LC[(d[140] >> 8 & 7) % 5]; pop(68, 105, 166, 81); cat(num(cat(s, "DELAY "), d[140] & 127), "%"); mid(&F_MID, 151, 106, s, t ? 0xffffffu : c); box(74, 134, 154, 11, 5, 0x3a3348); if (d[140] & 127) box(77, 137, 148 * (d[140] & 127) / 100 + 1, 5, 2, t ? 0xa49bb5u : c);      /* both of them, the one that changed in the instrument's colour */
         for (i = 0; i < 4; i++) { int32_t on = i == ((d[141] - 1) & 3); box(74 + i * 39, 150, 37, 17, 5, !on ? 0x3a3348u : t ? c : 0xa49bb5u); mid(&F_XS, 92 + i * 39, 152, BEAT_[i], on ? C_INK : 0xa49bb5u); } mid(&F_XS, 151, 170, t ? "SPIN IT: HOW MUCH" : "ONE CLICK: THE TIME", 0xa49bb5u); break; }
-    case 46: box(68, 126, 166, 56, 12, 0x0e0b14); mid(&F_MID, 151, 128, "REVERB", c); box(74, 164, 154, 15, 7, 0x3a3348); if (b) box(77, 167, 148 * b / 100 + 1, 9, 4, c); break;
+    case 46: pop(68, 126, 166, 56); mid(&F_MID, 151, 128, "REVERB", c); box(74, 164, 154, 15, 7, 0x3a3348); if (b) box(77, 167, 148 * b / 100 + 1, 9, 4, c); break;
     case 47: sign_(cat(s, "RIFF OCTAVE "), a); big(s, 154, LC[b]); break;
     case 42: big("CANCELLED", 154, 0xffffff); break;
     case 33: big("NOT SAVED", 154, 0xffffff); break;
     default: break;
     }
 }
+static void message(uint32_t now) { message_(now); pop_cap = 0; }
 /* four boxes along the bottom, one a knob: its name as printed on the FM-1, what it does, and where it is */
 static void knob_box(int32_t i, const char *what, const char *val, uint32_t c)
 {
@@ -346,6 +354,8 @@ static void knob_box(int32_t i, const char *what, const char *val, uint32_t c)
 static void page_held(int32_t l)                           /* an instrument is held: what the knobs do for it */
 {
     static const char *const W[2][4] = {{"LEVEL", "TONE", "BOUNCE", "REVERB"}, {"LEVEL", "DELAY", "REVERB", "RELEASE"}}; int32_t i; char t[20];
+    if (!d[31] || d[34] >= 1100) { int32_t has = d[35] == l + 1; pop_cap = P_BTN[l]; up_ = 37; mx_ = 151; big(LAYER[l], 154, LC[l]); pop_cap = 0; up_ = 0; mx_ = 120; rect(0, 163, 240, 23, 0xffffff); rect(0, 165, 240, 21, 0x0e0b14); mid(&F_SM, 120, 165, has ? "Tap REC to add what you played" : "Play the keys, then REC adds it", has ? LC[l] : 0xa49bb5u); }
+    else rect(0, 184, 240, 2, 0xffffff);
     rect(0, 186, 240, 54, 0x0e0b14);
     for (i = 0; i < 4; i++) {
         if (!i) cat(num(t, (d[53 + l] * 100 + 31) / 63), "%"); else if (!l) { if (i == 1) sign_(t, d[24] - 64); else cat(num(t, (d[23 + i] * 100 + 63) / 127), "%"); } else if (i == 1) cat(cat(cat(num(t, d[140] & 127), "%"), " "), BEAT_[(d[141] - 1) & 3]); else if (i == 2) cat(num(t, d[140] >> 16 & 127), "%"); else ms_(t, d[132]);
@@ -369,16 +379,33 @@ static int32_t knob_line(int32_t x, int32_t y, int32_t i, const char *what, uint
 {
     int32_t a = text_wide(&F_XS, LEFT[i]) + 3, w = text_wide(&F_XS, what) + 3; box(x, y, a + w + 3, 16, 5, 0x0e0b14); box(x + 2, y + 2, a, 12, 3, 0xffffff); mid(&F_XS, x + 2 + a / 2, y + 1, LEFT[i], C_INK); mid(&F_XS, x + 2 + a + w / 2, y + 1, what, c); return x + a + w + 4;
 }
+/* An effect's own lines, all on one panel over the instruments. Its key is held: what letting go does, its timing, its strength. It waits:
+ * for how long. It is on: what sets its timing */
+static void effects(void)
+{
+    int32_t h = d[135] >> 16 & 1, drop = d[138] != 0, arm = d[135] >> 17 & 1, held = (d[135] & 255) - 1, tm = d[134] != 0, wait = !h && !drop && d[137], n, i, k, y; char t[40], *o;
+    if (drop) { h = 1; held = 4; } n = h ? drop || tm || arm ? 3 : 2 : wait + tm; if (!n) return;
+    y = n == 3 ? 127 : n == 2 ? 153 : 174; pop(1, y, 238, 200 - y); y += n == 3 ? 5 : 3;
+    if (h) { const char *w = drop ? "LET GO TO DROP" : arm ? "LET GO TO START" : move_name(held); int32_t a = *P_BLACK[held] ? text_wide(&F_SM, P_BLACK[held]) + 18 : 0, x = 120 - (a + text_wide(&F_SM, w)) / 2; if (a) cap(x + a / 2 - 4, y + 2, P_BLACK[held]); letters(&F_SM, x + a, y, w, 0xffffff); y += 22; }
+    if (wait) { int32_t left = d[137] >> 16, m = (d[137] >> 12 & 15) - 1;      /* whole bars first, and the last bar is counted in, 4 3 2 1 */
+        if (left > 16) { o = cat(cat(t, move_name(m)), " IN "); cat(num(o, (left + 15) / 16), " BARS"); mid(&F_SM, 120, y, t, C_YEL); }
+        else { mid(&F_SM, 74, y, move_name(m), 0xffffff); left = clamp((left + 3) / 4, 1, 4); for (k = 0; k < 4; k++) { i = 4 - k; if (i == left) box(133 + k * 23, y + 2, 19, 16, 5, C_YEL); num(t, i); mid(&F_SM, 142 + k * 23, y, t, i == left ? C_INK : i > left ? 0x4a4458u : 0xffffffu); } }
+        y += 22; }
+    if (tm && !drop) { int32_t m = (d[134] & 255) - 1, small; cat(cat(cat(t, move_name(m)), " "), timing(m, (d[134] >> 8 & 255) - 8)); small = text_wide(&F_SM, t) > 130; cap(30, y + 2, "OCT-"); mid(small ? &F_XS : &F_SM, 120, y + (small ? 3 : 0), t, C_YEL); cap(210, y + 2, "OCT+"); y += 22; }
+    else if (h && arm && !drop) { mid(&F_SM, 120, y, move_name(held), C_YEL); y += 22; }
+    if (h) { cat(num(cat(t, "STRENGTH "), d[135] >> 8 & 255), "%"); cap(42, y + 2, "KNOB1"); mid(&F_SM, 146, y, t, C_YEL); y += 22; }
+    if (drop) mid(&F_SM, 120, y, "TAP WHAT STAYS OUT", C_YEL);
+}
 static void page_main(uint32_t now)
 {
     char t[40], *o; int32_t F = d[59], i, k, lit = d[31] >= 10 && d[31] <= 12 && d[34] < 1100 && now % 240u < 120u && d[0];
     letters(&F_MID, 7, 1, CAST[F].name, CAST[F].acc); letters(&F_NAME, 7, 26, CAST[F].style, 0xffffff);
     o = t; if (d[30]) o = cat(cat(o, groove_name(F, d[30])), " "); cat(num(o, d[27]), " BPM"); letters(&F_NAME, 7, 43, t, 0xffffff);
     box(188, 6, 47, 16, 8, 0x0e0b14); for (i = 0; i < 4; i++) { int32_t on = d[0] && i == (d[1] >> 2 & 3), r = on ? 4 : 3; box(196 + i * 21 / 2 - r, 14 - r, 2 * r, 2 * r, r, on ? C_YEL : 0x8d86a0u); }
-    if ((i = peek()) >= 0) { page_held(i); left_knobs(i); if (!d[31] || d[34] >= 1100) { int32_t has = d[35] == i + 1; up_ = 34; mx_ = 151; cap(mx_, 102, P_BTN[i]); big(LAYER[i], 154, LC[i]); mx_ = 120; box(12, 167, 216, 18, 9, 0x0e0b14); mid(&F_SM, 120, 167, has ? "Tap REC to add what you played" : "Play the keys, then REC adds it", has ? LC[i] : 0xa49bb5u); } up_ = 14; mx_ = 151; message(now); up_ = 0; mx_ = 120; return; }
+    if ((i = peek()) >= 0) { page_held(i); left_knobs(i); up_ = 14; mx_ = 151; message(now); up_ = 0; mx_ = 120; return; }
     rect(0, 202, 240, 38, 0x0e0b14); left_knobs(-1);
-    if (d[139] & 1 || (d[139] & 0x7f7f7f00) != 0x40404000) {      /* the mixer: while its knobs are on, or a band is not in the middle */
-        box(178, 41, 59, 36, 7, 0x0e0b14); for (i = 0; i < 3; i++) { int32_t v = d[139] >> (8 + 8 * i) & 127, h = v * 16 / 127; t[0] = "HML"[i]; t[1] = 0; rect(185 + i * 17, 45, 11, 16, 0x3a3348u); rect(185 + i * 17, 61 - h, 11, h, v < 2 ? 0x3a3348u : v == 64 ? 0xffffffu : C_YEL); mid(&F_XS, 190 + i * 17, 62, t, v < 2 ? 0x8d86a0u : d[139] & 1 ? C_YEL : 0xffffffu); } }
+    if (d[139] & 1 && !((d[31] == 18 || d[31] == 19) && d[34] < 1100)) {      /* the mixer's knobs are on: where they are, under what ALGORITHM does */
+        box(3, 157, 62, 18, 5, 0x0e0b14); for (i = 0; i < 3; i++) { int32_t v = d[139] >> (8 + 8 * i) & 127, h = v * 14 / 127; t[0] = "HML"[i]; t[1] = 0; mid(&F_XS, 12 + i * 20, 160, t, v < 2 ? 0x8d86a0u : 0xffffffu); rect(17 + i * 20, 159, 5, 14, 0x3a3348u); rect(17 + i * 20, 173 - h, 5, h, v < 2 ? 0x3a3348u : v == 64 ? 0xffffffu : C_YEL); } }
     for (i = 0; i < 5; i++) {
         int32_t h = d[13 + i], on = d[138] ? d[138] >> i & 1 : (h & 3) == 1, x = 2 + i * 48, len = d[8 + i], n = len < 16 ? 1 : len / 8, sz = n > 4 ? 3 : 5, cell = len / n, at = len ? d[1] % len : 0;
         box(x, 204, 44, 34, 3, on ? LC[i] : 0x2b2636u); if ((i == d[32] || d[32] == 5) && lit) veil(x, 204, 44, 34); if (h & 1 && !on) frame_(x, 204, 44, 34, LC[i]);
@@ -389,13 +416,7 @@ static void page_main(uint32_t now)
         box(x + 7, 217, 30, 13, 3, on ? 0xffffffu : 0xa49bb5u); mid(&F_XS, x + 22, 217, P_BTN[i], C_INK);             /* the name printed on its button, so it can be found */
         if (h & 1) for (k = 0; k < n; k++) rect(x + 22 - n * (sz + 2) / 2 + k * (sz + 2) + 1, 232, sz, 4, !on ? 0x6d6480u : d[0] && at / cell == k ? 0xffffffu : C_INK);
     }
-    if (!d[136] && (!d[31] || d[34] >= 1100)) {             /* an effect is on: what sets its timing; and while its key is held, what sets its strength */
-        int32_t h = d[135] >> 16 & 1, p = d[138] != 0; if (p) { h = 1; box(12, 176, 216, 21, 9, 0x0e0b14); mid(&F_SM, 120, 176, "TAP WHAT STAYS OUT", C_YEL); box(12, 152, 216, 21, 9, 0x0e0b14); cap(42, 154, "KNOB1"); cat(num(cat(t, "STRENGTH "), d[135] >> 8 & 255), "%"); mid(&F_SM, 146, 152, t, C_YEL); cap(151, 128, P_BLACK[4]); }      /* DROP! is held: which parts it brings back */
-        else if (h) { cat(num(cat(t, "STRENGTH "), d[135] >> 8 & 255), "%"); box(12, 176, 216, 21, 9, 0x0e0b14); cap(42, 178, "KNOB1"); mid(&F_SM, 146, 176, t, C_YEL); if (!d[134]) { box(62, 152, 116, 21, 9, 0x0e0b14); mid(&F_SM, 120, 152, move_name((d[135] & 255) - 1), 0xffffff); } cap(151, 128, P_BLACK[(d[135] & 255) - 1]); }
-        if (d[134]) { int32_t m = (d[134] & 255) - 1, y = h ? 152 : 176; cat(cat(cat(t, move_name(m)), " "), timing(m, (d[134] >> 8 & 255) - 8)); box(4, y, 232, 21, 9, 0x0e0b14); cap(28, y + 2, "OCT-"); mid(text_wide(&F_SM, t) > 134 ? &F_XS : &F_SM, 120, y + (text_wide(&F_SM, t) > 134 ? 3 : 0), t, C_YEL); cap(212, y + 2, "OCT+"); }
-        if (h && d[135] >> 17 & 1) { box(78, 104, 146, 21, 9, 0x0e0b14); mid(&F_SM, 151, 104, p ? "LET GO TO DROP" : "LET GO TO START", 0xffffff); }
-        else if (!h && d[137]) { int32_t n = d[137] >> 16, m = (d[137] >> 12 & 15) - 1, y = d[134] ? 155 : 176; if (n > 16) { o = cat(cat(t, move_name(m)), " IN "); cat(num(o, (n + 15) / 16), " BARS"); box(36, y, 168, 20, 9, 0x0e0b14); mid(&F_SM, 120, y, t, C_YEL); }
-            else { box(12, y, 216, 20, 9, 0x0e0b14); mid(&F_SM, 74, y, move_name(m), 0xffffff); n = clamp((n + 3) / 4, 1, 4); for (k = 0; k < 4; k++) { i = 4 - k; if (i == n) box(133 + k * 23, y + 2, 19, 16, 5, C_YEL); num(t, i); mid(&F_SM, 142 + k * 23, y, t, i == n ? C_INK : i > n ? 0x4a4458u : 0xffffffu); } } } }      /* it waits for its turn: whole bars first, and the last bar is counted in, 4 3 2 1 */
+    if (!d[136] && (!d[31] || d[34] >= 1100)) effects();
     message(now);
 }
 static void page_setup(void)
@@ -422,13 +443,13 @@ static void page_shelf(uint32_t now)
     knob_line(120 - (text_wide(&F_XS, LEFT[0]) + text_wide(&F_XS, "WHOSE CLIPS") + 13) / 2, 222, 0, "WHOSE CLIPS", CAST[F].acc);
     for (i = 0; i < NF; i++) { int32_t r = i == F ? 5 : 3; box(87 + i * 11 - r, 184 - r, 2 * r, 2 * r, r, d[63] >> i & 1 ? CAST[i].acc : 0x6d6480u); }
     for (i = 0; i < 16; i++) { int32_t x = 4 + (i % 8) * 292 / 10, y = 82 + (i >> 3) * 46 + (i == play ? isin(2u * t) / 32 : 0), on = d[51] >> i & 1; uint32_t c = LC[(i * 2 + (i >> 3)) % 5];
-        box(x, y, 26, 40, 6, on ? c : 0x2b2636u); if (on) { if (d[52] >> i & 1) star(x + 13, y + 20, C_INK); else { box(x + 5, y + 12, 16, 16, 8, C_INK); box(x + 9, y + 16, 8, 8, 4, c); }
+        box(x, y, 26, 40, 6, on ? c : 0x3a3348u); if (on) { if (d[52] >> i & 1) star(x + 13, y + 20, C_INK); else { box(x + 5, y + 12, 16, 16, 8, C_INK); box(x + 9, y + 16, 8, 8, 4, c); }
             for (l = 0; l < 5; l++) { int32_t f = d[64 + i] >> l * 3 & 7; if (f != F && f < NF) { face(f, x + 6, y + 24, 0); break; } } } }      /* a mash-up shows who else is in it */
     if (!d[51]) { mid(&F_SM, 120, 190, "Hold SAVE to keep the loop", 0xffffff); mid(&F_SM, 120, 204, "that is playing", 0xffffff); }
 }
 static void page_keep(uint32_t now)
 {
-    int32_t n = d[36] & 255, have = d[36] >> 8, i; char t[24]; big("KEEP", 40, C_YEL);
+    int32_t n = d[36] & 255, have = d[36] >> 8, i; char t[24]; flat_ = 1; big("KEEP", 40, C_YEL); flat_ = 0;
     for (i = 0; i < 4; i++) { num(t, i + 1); box(12 + i * 55, 92, 50, 66, 8, i < n ? C_YEL : i < have ? 0x6a5a8au : 0x2b2636u); mid(&F_BIG, 37 + i * 55, 101, t, i < n ? 0xffffffu : 0x8d86a0u); }
     if (n == 1) cat(t, "the last bar"); else cat(num(cat(t, "the last "), n), " bars"); mid(&F_SM, 120, 178, t, 0xffffff);
 }
@@ -452,7 +473,7 @@ static void page_edit(uint32_t now)
             box(x, y, 26, 48, 5, v == -1 ? 0x1c1826u : i % 4 ? 0x352e44u : 0x4a4060u); if (on) { box(x + 2, y + 46 - h, 22, h, 4, mix(i % 4 ? 0x352e44u : 0x4a4060u, c, (uint32_t)(115 + hard * 141 / 127))); if (v >> 20 & 127) mid(&F_SM, x + 13, y, "?", 0xffffff); }
             if (d[0] && at == d[81] * 16 + i) veil(x, y, 26, 48); if (d[82] == d[81] * 16 + i) frame_(x, y, 26, 48, 0xffffff); }
         for (i = 0; i < bars; i++) box(120 - bars * 13 + i * 26, 176, 22, 7, 3, i == d[81] ? 0xffffffu : i == at >> 4 && d[0] ? c : 0x5a5070u);
-        if (sel) { cap(26, 172, "OCT-"); cap(214, 172, "OCT+"); }      /* they move the whole riff here */
+        if (sel && (!d[31] || d[34] >= 1100)) { cap(26, 172, "OCT-"); cap(214, 172, "OCT+"); }      /* they move the whole riff here */
         if (!sel) cat(val[0], drum_name(d[83] & 15));
         if (has) { if (sel) { if (tc) sign_(val[0], d[120]); else if (kind == 3) chord_name(val[0], s & 127); else cat(val[0], kind == 2 ? FXN[s & 15] : note_name(s & 127)); } cat(num(val[1], ((s >> 7 & 127) * 100 + 63) / 127), "%"); if (sel) cat(num(val[2], l16), l16 == 1 ? " STEP" : " STEPS"); else sign_(val[2], (s & 127) - 64); if (of) cat(num(val[3], of), "%"); else cat(val[3], "ALWAYS"); }
     } else if (p == EP_ENV) {

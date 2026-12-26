@@ -13,6 +13,8 @@
 - **The roll starts sooner,** on the next bar.
 - **Softer techno.** The piercing metal pings are replaced by a dark dub stab, a tom, a dusty stab and a wood knock, all with echo.
   The hats and ride no longer ring. The hats for indie dance, funk and disco are quieter too.
+- **A clearer screen.** Everything that pops up sits on a solid dark panel, and the edit, setup, clips and keep pages have only a faint
+  shadow of the animal behind them. The mixer's levels show under ALGORITHM while the mixer is on.
 - Saved clips and loops keep their old sounds. Pick a song again, or a new riff, to hear the new ones. Version 1.2 can open clips
   made with 1.3, but leaves out their new settings.
 
