@@ -135,7 +135,8 @@ The loop here is the longest one among the parts that are playing, and at least 
 - **Choose what the drop brings back:** hold **OP5** and all five instrument buttons light up. Tap one to leave it out, tap it
   again to put it back, and let go. Until it lands you can hold the key again to change your pick. A part you left out stays off until you switch it on.
   The next drop starts from all again.
-- **Hold the drop** a little longer and it also puts tone and reverb back.
+- **Hold the drop** a little longer and it also puts tone, reverb and the mixer's high, mid and low back as it lands, also when
+  you leave instruments out. A quick tap leaves them alone, and so does changing the drop's strength while you hold it.
 - **Hold the key of an effect that is on** to look at its settings. Only a short tap switches it off.
 - The settings stay until you switch off or tap **HOME** twice.
 

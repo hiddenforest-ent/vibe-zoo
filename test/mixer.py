@@ -26,6 +26,35 @@ v=e.d()[24]; e.x.hp_turn(4,3,0); ok(e.d()[24]!=v and e.eq()==[0,0,0],'KNOB2 is T
 e.x.hp_button(ARP,1); e.run(2.2); e.x.hp_button(ARP,0); ok(e.d()[136]==1 and not e.d()[139]&1,'holding ARP is still little hands mode, and is no tap')
 e=X(); e.tap(10); e.run(1); d0=0
 e.tap(ARP); p=e.run(.2); e.x.hp_turn(6,-2,0); w=mono(e.run(1.)); st=np.abs(np.diff(w)).max(); f=X(); f.tap(10); f.run(1.25); s2=np.abs(np.diff(mono(f.run(1.)))).max(); ok(st<s2*1.5,'switching it in does not click',round(float(st),3),round(float(s2),3))
+print('--- DROP! held puts it back, a tap leaves it')
+DROP=4; dropped=lambda e:not e.d()[137]>>DROP&1 and not e.d()[38]>>17
+def drop(e,hold=.02,build=0):      # until the block in which it lands; the sound of the last 0.2 s before and of 1 s after
+    if build: e.x.hp_move(3,1); e.x.hp_move(3,0); e.run(5)
+    e.x.hp_move(DROP,1); e.run(hold); e.x.hp_move(DROP,0); was=e.eq(); assert not dropped(e); w=[]
+    for i in range(20000):
+        w.append(e.run(.003))
+        if dropped(e): return was,e.eq(),np.concatenate(w[-60:],1),e.run(1.)
+        if e.eq()!=was: return was,'too early',None,None
+for face,hold,mixer,build in((0,.8,1,0),(0,.8,0,0),(3,.8,1,1),(5,.8,0,1),(2,.8,1,0)):
+    e,f=X(face),X(face); [q.tap(10) for q in(e,f)]; e.tap(ARP); f.run(.05); [q.run(1) for q in(e,f)]; [e.x.hp_turn(k,n,0) for k,n in((4,-7),(5,9),(6,-40))]; mixer or e.tap(ARP) or f.run(.05); e.run(.5); f.run(.5)
+    a,b,u,v=drop(e,hold,build); _,_,u0,v0=drop(f,hold,build); on=e.d()[139]&1; st=lambda o:np.abs(np.diff(o,axis=1)).max(); lo=lambda o:10*np.log10(bands(o)[2])
+    ok(a==[43,91,0] and b==[64]*3 and on==mixer,face,'held' if hold>.5 else 'tapped','mixer on' if mixer else 'mixer off','after BUILD UP' if build else '',a,b); ok(st(np.concatenate((u[:,-400:],v),1))<=max(st(v0),st(u0))*1.15 and abs(v).max()<=abs(v0).max()*1.1 and abs(lo(v)-lo(v0))<1.5,'     no click, no jump: largest step',round(float(st(v)),3),round(float(st(v0)),3),'peak',round(float(abs(v).max()),3),round(float(abs(v0).max()),3),'lows against the plain drop',round(float(lo(v)-lo(v0)),2),'dB')
+for face,hold,build in((0,.02,0),(3,.02,1),(5,.25,0)):
+    e=X(face); e.tap(10); e.tap(ARP); e.run(1); [e.x.hp_turn(k,n,0) for k,n in((4,-7),(6,-40))]; e.tap(ARP); e.x.hp_turn(4,9,0); t=e.d()[23:27]; a,b,_,_=drop(e,hold,build); ok(a==b==[43,64,0] and e.d()[23:27]==t,face,'tapped: HIGH, MID, LOW stay, and so do TONE and REVERB',b)
+def turned(face=0):
+    e=X(face); e.tap(10); [e.x.hp_turn(4,9,0),e.x.hp_turn(6,9,0)]; e.tap(ARP); [e.x.hp_turn(k,n,0) for k,n in((4,-7),(5,9),(6,-40))]; e.run(1); return e,e.d()[23:27]
+def held(e,what):       # DROP! down, then: a number = that part, 's' = its strength, '.' = half a second
+    e.x.hp_move(DROP,1); e.run(.05)
+    for w in what: e.run(.5) if w=='.' else e.x.hp_turn(3,-2,0) if w=='s' else e.tap(int(w))
+    e.x.hp_move(DROP,0); e.run(.05)
+for face,ways,back in((0,('3',),1),(0,('.3.',),1),(3,('.312',),1),(5,('33',),1),(0,('','2'),1),(0,('.','2'),1),(0,('.','.'),1),(0,('s',),0),(0,('.s.',),0),(0,('.3s',),0),(0,('s3.',),0),(0,('.','s'),0),(0,('s','3'),0),(0,('3','s'),0),(0,('','.'),0)):
+    e,t=turned(face); bpm=e.d()[27]
+    while e.d()[1]%16: e.run(.003)      # from the start of a bar, so that it cannot land before the finger has lifted
+    [held(e,w) for w in ways]; early=e.eq()!=[43,91,0]
+    while not dropped(e): e.run(.003)
+    u=e.d()[23:27]; q=e.eq()==[64]*3 and u[1]==64 and u[3]!=t[3]; k=e.eq()==[43,91,0] and u==t; ok(not early and (q if back else k),face,'held:',ways,early or '',t[3],'all go back' if back else 'all stay',e.eq(),u)
+e=X(); e.tap(10); e.x.hp_turn(4,9,0); e.x.hp_turn(6,9,0); t=e.d()[23:27]; e.tap(ARP); e.x.hp_turn(6,-40,0); e.run(1); drop(e,.8); u=e.d()[23:27]; ok(e.eq()==[64]*3 and u[1]!=t[1] and u[3]!=t[3],'held: TONE, REVERB and the mixer, all back',t,u)
+e=X(); e.tap(10); e.tap(ARP); e.run(1); e.x.hp_turn(6,-40,0); e.x.hp_move(DROP,1); e.x.hp_move(0,1); e.x.hp_move(0,0); e.x.hp_move(DROP,0); e.run(9); ok(e.eq()==[64,64,0],'a DROP! that was called off leaves it alone')
 print('--- the mixer in clips')
 def shelf(e,f): e.tap(7); e.run(.1); [e.x.hp_turn(2,1,0) for i in range((f-e.d()[61])%7)]; e.run(.1); return [i for i in range(16) if e.d()[51]>>i&1]
 def keep(e):
@@ -41,6 +70,13 @@ play(e,i); seen=set()
 for k in range(900): e.run(.01); seen.add(tuple(e.eq()))
 ok((64,64,0) in seen and (49,64,0) in seen and seen<={(64,64,0),(49,64,0),(64,64,64)},'a kept performance has its own moves',seen)
 e.tap(ARP); e.x.hp_turn(5,-10,0); e.run(4); ok(e.eq()[1]==34 and e.eq()[2] in(0,64),'and what the player turns meanwhile holds',e.eq())
+e=X(); e.tap(10); e.run(9); e.tap(ARP); e.x.hp_turn(6,-40,0); e.run(3); drop(e,.8); e.run(3); i=keep(e); e.tap(6); play(e,i); seen=[]
+for k in range(1500): e.run(.01); g=tuple(e.eq()); seen[-1:]==[g] or seen.append(g)
+ok((64,64,0) in seen and (64,64,64) in seen and len(set(seen))==2,'a kept performance has the way back, too',seen[:4])
+for k in range(3000):
+    if e.eq()[2]==0: break
+    e.run(.01)
+a,b,_,_=drop(e,.8); ok(a==[64,64,0] and b==[64]*3,'DROP! over a clip',a,b); e.run(2); ok(e.eq()==[64]*3,'and the lows stay')
 print('--- delay and reverb of one instrument')
 def solo(l,face=0,g=1):
     e=X(face,g)

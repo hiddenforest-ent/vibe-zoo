@@ -1,5 +1,10 @@
 # Changes
 
+## 1.3.1, 26 December 2026
+
+- **Fixed: a held drop resets the mixer too.** Hold the drop's key and high, mid and low go back to the middle as it lands,
+  together with tone and reverb. Leaving instruments out while you hold it no longer stops this. A quick tap still resets nothing.
+
 ## 1.3, 26 December 2026
 
 - **A mixer on the knobs.** Tap **ARP** and KNOB1 to KNOB4 are energy, high, mid and low. Another tap goes back.

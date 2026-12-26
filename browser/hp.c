@@ -354,7 +354,7 @@ static u32 now_ms_f; static u32 btn_t[NB], key_t[16]; static double clockf;
 static i32 msg, msg_a, msg_b; static u32 msg_t;
 static float duck, buildp, lpc = 18000.f; static u8 building, drop_wait, sig_on;
 static u8 drop_down, drop_reset, drop_out, drop_lv, drop_cl, drop_btn;      /* the parts, a bit each, that stay out: drop_out: what the player picks for the next one; drop_lv: the one that lands next; drop_cl: held out of the clip that plays; drop_btn: the instruments' buttons that are down for it */
-static u32 drop_t;      /* DROP: a tap leaves the knobs, holding it a little longer puts TONE and REVERB back as it lands */
+static u32 drop_t;      /* DROP: a tap leaves the knobs; holding it a little longer, or picking parts, puts TONE, REVERB and the mixer back as it lands. drop_down: 1 held, 2 parts were picked, 0 not, or its strength was changed; drop_reset: 1 put them back, 2 not, the strength was changed */
 #define HOLD_MS 350
 static i32 clip_play = -1, clip_next = -1, clip_bar; static u16 clip_ev; static u8 clip_moves;
 static i32 face_next = -1, bpm_to, glide_n; static u8 shelf_face, hush, kit_now = 255; static u32 solo_to, low_to; static float sigv, hushg = 1.f;
@@ -458,6 +458,7 @@ static int dly_time(void) { int t = lk_get(0, 1, DLY); if (t < 1 || t > 4) t = 3
 static u8 mix_on, eq[3] = {64, 64, 64}, eq_clip[3] = {64, 64, 64}, eq_mine;      /* mix_on: KNOB2 to KNOB4 are the mixer's */
 static int eq_now(int b) { return eq_mine >> b & 1 ? eq[b] : eq_clip[b]; }
 static void eq_keep(int stay) { int b; for (b = 0; b < 3; b++) { if (stay) eq[b] = (u8)eq_now(b); if (eq[b] != 64) eq_mine |= (u8)(1 << b); else eq_mine &= (u8)~(1 << b); eq_clip[b] = 64; } }      /* a clip ends; stay: what it had is the player's now */
+static void eq_back(void) { memset(eq, 64, 3); eq_mine = 7; }      /* a DROP! whose key was held has landed: like TONE and REVERB, HIGH, MID and LOW are in the middle again, in some milliseconds, and over a clip they stay there. A clip's own DROP! does not do it, so clips sound as they did */
 static int rev_size(void) { return CUR.rsz ? CUR.rsz * 10 : 50; }
 static void keep_live(loop_t *l) { l->rsz = CUR.rsz; memcpy(l->oct, CUR.oct, 4); }      /* what belongs to the player and not to a loop */
 static void knobs_from(loop_t *l, const u8 *k) { int i; for (i = 0; i < 4; i++) l->k0[i] = (u8)(k[i] + 1); }      /* where the knobs stood when the preset or clip was picked, plus one; 0 not known */
@@ -749,7 +750,7 @@ static void bar_line(void)
     if (gl_wait) { keep_live(&gl); CUR = gl; gl_wait = 0; layer_off(L_BASS); layer_off(L_CHORD); layer_off(L_LEAD); }
     if (pend_any) bring_in();
     if (face_next >= 0) go_face(face_next);
-    if (drop_wait) { int by_me = drop_wait == 2; if (drop_wait == 2 && drop_reset) { knobs_back(10); drop_reset = 0; } drop_wait = 0; for (i = 1; i < NL; i++) if (drop_lv >> i & 1) layer_off(i); if (by_me) { drop_cl = clip_play >= 0 ? drop_lv : 0; drop_out = 0; } hitg = fxs(M_DROP); if (building) land(); else drum_hit(D_CRASH, .6f); hitg = 1.f; building = 0; buildp = 0; move_on[M_BUILD] = 0; move_on[M_DROP] = 0; for (i = 0; i < NM; i++) if (mine[i]) { mine[i] = move_want[i] = 0; do_move(i, 0); } for (i = 0; i < NL; i++) if (CUR.has[i]) CUR.mute[i] = (drop_lv | drop_cl) >> i & 1; drop_lv = 0; }
+    if (drop_wait) { int by_me = drop_wait == 2; if (drop_wait == 2 && drop_reset == 1) { knobs_back(10); eq_back(); drop_reset = 0; } drop_wait = 0; for (i = 1; i < NL; i++) if (drop_lv >> i & 1) layer_off(i); if (by_me) { drop_cl = clip_play >= 0 ? drop_lv : 0; drop_out = 0; } hitg = fxs(M_DROP); if (building) land(); else drum_hit(D_CRASH, .6f); hitg = 1.f; building = 0; buildp = 0; move_on[M_BUILD] = 0; move_on[M_DROP] = 0; for (i = 0; i < NM; i++) if (mine[i]) { mine[i] = move_want[i] = 0; do_move(i, 0); } for (i = 0; i < NL; i++) if (CUR.has[i]) CUR.mute[i] = (drop_lv | drop_cl) >> i & 1; drop_lv = 0; }
     snapshot(&rec); rec_on = 1;
 }
 static void merge(void)                              /* ADD IT */
@@ -871,7 +872,7 @@ static void fx_time(int m, int dir)
     int was, v; fx_take(m); was = fx_fit(m, set_t[m]); v = fx_fit(m, was + dir); set_t[m] = (i8)v; fx_put(m); if (fx_held == m) { fx_used = 1; drop_down = 0; }
     say(MSG_FXT, m, (v + 8) | (v != was ? 0 : dir > 0 ? 16 : 32));
 }
-static void fx_strength(int m, int n) { int v; fx_take(m); v = set_s[m] + n * 5; set_s[m] = (u8)(v < 10 ? 10 : v > 100 ? 100 : v); fx_put(m); fx_used = 1; if (m == M_DROP) drop_down = drop_reset = 0; say(MSG_FXS, m, set_s[m]); }
+static void fx_strength(int m, int n) { int v; fx_take(m); v = set_s[m] + n * 5; set_s[m] = (u8)(v < 10 ? 10 : v > 100 ? 100 : v); fx_put(m); fx_used = 1; if (m == M_DROP) { drop_down = 0; drop_reset = 2; } say(MSG_FXS, m, set_s[m]); }
 static void fx_back(void) { int m; for (m = 0; m < NM; m++) { set_t[m] = 0; set_s[m] = m == M_ROLL ? ROLL_S : 100; if (on_n[m]) fx_put(m); } }
 static void fx_start(int m) { if (by_clip) { cur_t[m] = 0; cur_s[m] = 100; on_n[m] = 0; } else { cur_t[m] = (i8)fx_fit(m, set_t[m]); cur_s[m] = set_s[m]; if (cur_t[m] || cur_s[m] != 100) live_event(V_FX, m, cur_t[m] + 8, cur_s[m]); } }
 /* How many steps there are from step s to where the longest loop that is playing comes round, never 0; a clip counts as one loop, and nothing is shorter than a bar */
@@ -903,7 +904,7 @@ static void little_key(int m, int down)
 static void little_set(int on) { int i; if (on) { for (i = 0; i < NM; i++) if (i != M_DROP && move_on[i]) do_move(i, 0); moves_off(); building = 0; buildp = 0; fx_held = -1; fx_down = fx_arm = 0; drop_down = 0; } S.little = on ? 1 : 2; say(MSG_LITTLE, on, 0); }
 static void drop_part(int l)
 {
-    fx_used = 1; drop_down = drop_reset = 0; if (!CUR.has[l]) return; drop_out ^= (u8)(1 << l); say(MSG_COMES, l, !(drop_out >> l & 1));
+    fx_used = 1; if (!CUR.has[l]) return; if (drop_down) drop_down = 2; if (!arming(M_DROP) && !drop_reset) drop_reset = 1; drop_out ^= (u8)(1 << l); say(MSG_COMES, l, !(drop_out >> l & 1));
     if (drop_wait == 2) { do_move(M_DROP, 1); drop_wait = 2; }      /* it has been let go already: a clip keeps the last word */
 }
 EX(hp_move) void hp_move(int m, int down)
@@ -919,7 +920,7 @@ EX(hp_move) void hp_move(int m, int down)
         fx_down &= ~(1u << m); fx_arm &= ~(1u << m); if (fx_held == m) { fx_held = -1; for (i = 0; i < NM; i++) if (fx_down >> i & 1) { fx_held = (i8)i; fx_used = 1; } }
         if (!playing) { drop_down = 0; if (!set && (m == M_FILL || m == M_ROLL)) drum_hit(D_SNARE, .7f); return; }
         if (m == M_DROP) {
-            if (arm) { on_n[m] = ++on_c; move_want[m] = 1; drop_reset = drop_down && now_ms_f - drop_t >= HOLD_MS; drop_due(); } else if (tap && move_want[m]) { move_want[m] = 0; }
+            if (arm) { on_n[m] = ++on_c; move_want[m] = 1; drop_reset = !drop_down ? 2 : drop_down == 2 || now_ms_f - drop_t >= HOLD_MS; drop_due(); } else if (tap && move_want[m]) { move_want[m] = 0; }
             drop_down = 0; return; }
         if (m == M_BUILD) { if (!on_n[m] || !building) on_n[m] = ++on_c; if (!building) move_want[m] = 1; else if (arm) fx_put(m); return; }      /* only DROP ends it */
         if (arm) { on_n[m] = ++on_c; if (move_on[m] && move_want[m] != 2) { mine[m] = 1; if (m == M_SIG) sig_face = CUR.face; fx_put(m); } else move_want[m] = 1; }      /* (a clip may have switched it on meanwhile: it is the player's now) */

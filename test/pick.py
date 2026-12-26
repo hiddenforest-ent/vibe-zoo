@@ -62,7 +62,7 @@ e.x.hp_move(DROP,1); d=e.d(); ok(d[138]==63 and d[4]&31==31,'all buttons are lit
 e.drop(); e.land(); ok(e.out()==[],'and what was picked is forgotten')
 e=X(0,64); e.run(.3); e.to(3); e.drop(1); e.run(.2); e.x.hp_move(DROP,1); e.run(.1); e.tap(1); e.tap(4); e.x.hp_move(DROP,0); ok(e.wait(DROP),'held again while it waits: the choice can still be changed'); e.to(55); e.x.hp_move(DROP,1); e.tap(0); e.x.hp_move(DROP,0); e.land(); ok(e.out()==[0,4],'until it lands',e.out())
 e.to(5); e.drop(2); e.run(.1); e.fx(DROP); e.run(9); ok(e.out()==[0,4],'tapped again it is called off, with its choice',e.out()); e.tap(0); e.tap(4); e.run(.1); ok(e.out()==[],'the buttons switch parts as ever',e.out())
-e.to(5); k=e.d()[23:27]; e.x.hp_turn(4,9,0); k=e.d()[23:27]; e.x.hp_move(DROP,1); e.run(.6); e.tap(2); e.run(.4); e.x.hp_move(DROP,0); e.land(); ok(e.d()[23:27]==k and e.out()==[2],'picking takes a while: TONE and REVERB stay as they are')
+e.to(5); e.x.hp_turn(4,9,0); e.x.hp_turn(6,9,0); k=e.d()[23:27]; e.x.hp_move(DROP,1); e.run(.6); e.tap(2); e.run(.4); e.x.hp_move(DROP,0); e.land(); ok(e.d()[24]==64 and e.d()[26]!=k[3] and e.d()[24]!=k[1] and e.out()==[2],'picking parts: TONE and REVERB go back too',k,e.d()[23:27])
 e.fx(BUILD); e.to(1); e.drop(0,1); e.land(); ok(e.out()==[0,1] and not e.d()[38]>>16,'after BUILD UP too',e.out())
 e.x.hp_move(DROP,1); e.x.hp_button(2,1); e.run(.1); e.x.hp_move(DROP,0); e.run(.1); e.x.hp_button(2,0); e.land(); ok(e.out()==[2] and not e.d()[123],'DROP! let go before the button',e.out())
 e.tap(10); e.x.hp_move(DROP,1); e.run(.1); ok(not e.d()[138],'stopped: nothing to pick'); e.x.hp_move(DROP,0)
