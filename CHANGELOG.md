@@ -1,5 +1,21 @@
 # Changes
 
+## 1.3, 26 December 2026
+
+- **A mixer on the knobs.** Tap **ARP** and KNOB1 to KNOB4 are energy, high, mid and low. Another tap goes back.
+- **Delay and reverb for each instrument.** Hold an instrument: **KNOB2** is its delay and **KNOB3** its reverb. Click
+  KNOB2 slowly for the delay's time, spin it for how much. Attack and length are still on the edit pages.
+- **Choose what a drop brings back.** Hold the drop's key and tap the instruments you want to leave out.
+- **Cancel an effect.** While you hold its key, press any other effect key. Two effects now go one after the other, not together.
+- **The countdown is right.** It counts whole bars first, then the last four beats.
+- **Move a whole riff by an octave.** On the edit pages, **OCT-** and **OCT+** shift the picked instrument's riff. White keys and
+  riffs now go up two octaves.
+- **The roll starts sooner,** on the next bar.
+- **Softer techno.** The piercing metal pings are replaced by a dark dub stab, a tom, a dusty stab and a wood knock, all with echo.
+  The hats and ride no longer ring. The hats for indie dance, funk and disco are quieter too.
+- Saved clips and loops keep their old sounds. Pick a song again, or a new riff, to hear the new ones. Version 1.2 can open clips
+  made with 1.3, but leaves out their new settings.
+
 ## 1.2, 25 December 2026
 
 - **Effects land in time.** Hold an effect's key to set it up without a sound, let go, and it starts when the loop comes round:

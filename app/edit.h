@@ -55,7 +55,7 @@ static void kit_turn(int n)                        /* the drums: the animal's ow
 {
     u8 c[NC * 2 + 2]; int i, j, m = 0, at = 0, cur = who_of(&CUR, 0) * 4 + (steel(&CUR) ? patch_of(0) : patch_of(0) & 1); touch(50);
     for (i = 0; i < NC; i++) { int f = (CUR.face + i) % NC; for (j = 0; j < (f == C_SSSVEN ? 4 : 2); j++) { if (f * 4 + j == cur) at = m; c[m++] = (u8)(f * 4 + j); } }
-    i = c[(at + (n > 0 ? 1 : m - 1)) % m]; who_set(&CUR, 0, i >> 2); CUR.patch[0] = (u8)((CUR.patch[0] & 0xFC) | (i & 3)); CUR.hand |= 1; CUR.bank |= 48; own_say(0);
+    i = c[(at + (n > 0 ? 1 : m - 1)) % m]; who_set(&CUR, 0, i >> 2); CUR.patch[0] = (u8)((CUR.patch[0] & 0xFC) | (i & 3)); CUR.hand |= 1 | SOFT(0); CUR.bank |= 48; own_say(0);
 }
 static void sound_turn(int l, int n)                /* a layer's sound: the animal's own first, then everyone else's, then yours */
 {
@@ -68,6 +68,7 @@ static void sound_turn(int l, int n)                /* a layer's sound: the anim
     who_set(&CUR, l, i >> 2 & 7); CUR.patch[l] = (u8)((CUR.patch[l] & 0xFC) | (i & 3)); CUR.hand |= (u8)(1 << l); if (l == L_CHORD || l == L_LEAD) { if (q >= all && !(i & 192)) CUR.sty &= (u8)~(1 << l); else CUR.sty |= (u8)(1 << l); }
     if (l) { if (q >= all && !(i & 32)) CUR.sty &= (u8)~ACB(l); else CUR.sty |= (u8)ACB(l); }
     if (l) { if (q >= all && !(i & 128)) CUR.bank &= (u8)~(1 << (l - 1)); else CUR.bank |= (u8)(1 << (l - 1)); }
+    if (l) soft_to(&CUR.hand, l, q >= all && (i & 224) != 96 ? 0 : SOFTS);
     if (l) layer_off(l); own_say(l);
 }
 
@@ -83,7 +84,7 @@ static int note_deg(int l, const ev_t *e, int s)    /* where a note sits, counte
 }
 static void hear(int l, int s)                      /* what was just changed, when nothing plays */
 {
-    int j; if (playing) return; if (!l) { drum_hit(edrum, .8f); return; } layer_off(l); for (j = 0; j < NP; j++) if (alive(&CUR.m[l - 1].e[s][j])) fire_note(l, &CUR.m[l - 1].e[s][j], (u32)s, 1.f);
+    int j; if (playing) return; if (!l) { drum_hit(edrum, .8f); return; } layer_off(l); for (j = 0; j < NP; j++) if (alive(&CUR.m[l - 1].e[s][j])) fire_riff(l, &CUR.m[l - 1].e[s][j], (u32)s, 1.f);
 }
 static void step_make(int l, int s)
 {
@@ -164,7 +165,7 @@ static void edit_disp(i32 *d)                       /* 80-111: what the edit pag
     for (i = 0; i < NL; i++) d[104 + i] = CUR.lkey[i]; for (i = 0; i < 4; i++) d[112 + i] = CUR.prog[i]; { int n = 0; for (i = 0; i < NOWN; i++) n += own[i].used; d[109] = n; } d[111] = own_at(l) < 0 ? 0 : own[own_at(l)].n;
     for (i = 0; i < 16; i++) { s = ebar * 16 + i; d[88 + i] = 0; if (s >= CUR.len[l]) { d[88 + i] = -1; continue; } if (!step_on(l, s)) continue;          /* note, how hard, steps long, how often, kind */
         if (!l) d[88 + i] = (lk_get(0, s, 2 | edrum << 4) + 64) | (CUR.k.v[edrum][s] & 127) << 7 | 1 << 14 | lk_get(0, s, edrum << 4) << 20 | 1 << 27;
-        else { ev_t *e = first(l, s); int fx = e->fl & F_FX, nt = fx ? e->deg : note_for(l, note_deg(l, e, s)); if (l == L_CHORD) nt = note_deg(l, e, s); d[88 + i] = nt | e->vel << 7 | ((e->len + 4) / 4 > 63 ? 63 : (e->len + 4) / 4) << 14 | lk_get(l, s, 0) << 20 | (fx ? 2 : l == L_CHORD ? 3 : 1) << 27; } }
+        else { ev_t *e = first(l, s); int fx = e->fl & F_FX, nt = fx ? e->deg : note_for(l, note_deg(l, e, s)) + 12 * riff_oct(l); if (l == L_CHORD) nt = note_deg(l, e, s); d[88 + i] = nt | e->vel << 7 | ((e->len + 4) / 4 > 63 ? 63 : (e->len + 4) / 4) << 14 | lk_get(l, s, 0) << 20 | (fx ? 2 : l == L_CHORD ? 3 : 1) << 27; } }
     for (i = 0; i < 4; i++) d[116 + i] = epage == EP_KIT ? (i == 3 ? CUR.ksw[edrum] : CUR.ktw[edrum][i]) : l ? CUR.snd[l - 1][(epage == EP_SHAPE) * 4 + i] : 0;
     d[120] = epage == EP_KIT ? CUR.ktw[edrum][3] : esel >= 0 ? lk_get(l, esel, 1) : 0;
 }

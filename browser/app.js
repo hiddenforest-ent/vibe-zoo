@@ -35,7 +35,7 @@ const moved = load('s') || load('moved'), saved = { state: load('s') || load('lo
 const wasm = b64.from(HP_WASM);
 
 /* ---------- sound ---------- */
-let ctx, port, d = new Int32Array(138), peek, waiting = [];
+let ctx, port, d = new Int32Array(143), peek, waiting = [];
 const send = (...m) => port ? port.postMessage(m) : waiting.push(m);
 const seed = () => (Math.random() * 4294967295 >>> 0) || 1;
 function restore(x) {
@@ -72,7 +72,7 @@ async function backup() {                            // the engine on the page i
 }
 async function mainThread() {                        // for browsers with no AudioWorklet
   const x = (await WebAssembly.instantiate(wasm)).instance.exports; x.hp_init(ctx.sampleRate, seed()); restore(x);
-  const n = ctx.createScriptProcessor(2048, 0, 2), disp = () => new Int32Array(x.memory.buffer, x.hp_disp(), 138).slice(); let k = 0, clips = disp()[40], own = disp()[86];
+  const n = ctx.createScriptProcessor(2048, 0, 2), disp = () => new Int32Array(x.memory.buffer, x.hp_disp(), 143).slice(); let k = 0, clips = disp()[40], own = disp()[86];
   n.onaudioprocess = e => {
     for (let i = 0; i < 2048; i += 128) { x.hp_render(128);
       e.outputBuffer.getChannelData(0).set(new Float32Array(x.memory.buffer, x.hp_left(), 128), i);
@@ -88,9 +88,9 @@ async function mainThread() {                        // for browsers with no Aud
 const names = [];
 WebAssembly.instantiate(wasm).then(({ instance }) => {    // a silent copy, to show the saved loop before the first touch
   peek = instance.exports; peek.hp_init(44100, 1); restore(peek);
-  if (!port) d = new Int32Array(peek.memory.buffer, peek.hp_disp(), 138).slice();
+  if (!port) d = new Int32Array(peek.memory.buffer, peek.hp_disp(), 143).slice();
   if (!moved) { const old = saved.clips.map((c, i) => c && !load('c' + i)); old.forEach((o, i) => { const n = o && peek.hp_pack(i), p = peek.hp_io(); if (n) save('c' + i, new Uint8Array(peek.memory.buffer).slice(p, p + n)); }); save('moved', new Uint8Array(1)); }
-  for (let l = 0; l < 5; l++) { names[l] = []; for (const from of l ? [0, 100, 200, 300] : [0, 100, 200]) for (let p = 0; p < CAST.length * 4; p++) {      // 100: the first set of sounds, 200: what came between, for loops from then; 300: Squelch's third set
+  for (let l = 0; l < 5; l++) { names[l] = []; for (const from of l === 4 ? [0, 100, 200, 300, 400] : l ? [0, 100, 200, 300] : [0, 100, 200]) for (let p = 0; p < CAST.length * 4; p++) {      // 100: the first set of sounds, 200: what came between, for loops from then; 300: Squelch's third set
     const m = new Uint8Array(peek.memory.buffer); let a = peek.hp_patch_name(l, from + p), s = ''; while (m[a]) s += String.fromCharCode(m[a++]); names[l][from + p] = s; } }
 }).catch(() => { });
 const apple = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -151,12 +151,22 @@ function newLoop(n) {
   clickTimer = setTimeout(sendClicks, 130);
 }
 function sendClicks() { const n = clicks; clicks = 0; clearTimeout(clickTimer); if (n >= 3) send('hp_turn', NEW, 1, 1); else if (n > 0) for (let i = 0; i < n; i++) send('hp_turn', NEW, 1, 0); else if (n < 0) send('hp_turn', NEW, -1, 0); }
+// KNOB2 with an instrument held is its delay: a click or two moves the time, a spin the amount. A spin that began slowly puts the time back
+const dly = { n: 0, count: 0, t: 0, spin: false, moved: false, was: 0, early: 0, timer: 0 };
+const delayKnob = () => btn.some((b, i) => i > 0 && i < 5 && b.classList.contains('down')) && !(d[3] === 4 && d[80] === 5);
+function delayTime() { clearTimeout(dly.timer); if (dly.count && !dly.spin) { if (!dly.moved) { dly.was = d[141]; dly.early = 0; } send('hp_turn', K1 + 1, dly.n, 2); dly.moved = true; dly.early += dly.n; } dly.n = dly.count = 0; }
+function delayTurn(n) {
+  const now = performance.now(); if (now - dly.t >= 500) dly.spin = dly.moved = false; dly.t = now;
+  if (!dly.spin) { dly.n += n; dly.count += Math.abs(n); clearTimeout(dly.timer); if (dly.count < 3) { dly.timer = setTimeout(delayTime, 250); return; } dly.spin = true; if (dly.moved && dly.was !== d[141]) send('hp_turn', K1 + 1, dly.was - d[141], 2); n = dly.n + (dly.moved ? dly.early : 0); dly.n = dly.count = 0; }
+  if (n) send('hp_turn', K1 + 1, n, 0);
+}
+const delayDone = () => { delayTime(); dly.spin = dly.moved = false; };
 // in the FM-1's own order: MASTER, SELECT, PRESETS, ALGORITHM
 const volEl = knob('#kl', 'vol', 'VOLUME', { print: 'MASTER', px: 3, max: 100, shown: 1, turn: n => { volume = Math.max(0, Math.min(100, volume + n * 2)); send('hp_volume', volume / 100); } });
 const charEl = knob('#kl', 'char', 'ANIMAL', { print: 'SELECT', px: 30, tap: 1, turn: n => send('hp_turn', CHAR, Math.sign(n), 0) });
 const grooveEl = knob('#kl', 'groove', 'SONG', { print: 'PRESETS', px: 30, tap: 1, turn: n => send('hp_turn', GROOVE, Math.sign(n), 0) });
 const newEl = knob('#kl', 'new', 'NEW RIFFS', { print: 'ALGORITHM', px: 18, tap: 1, turn: newLoop });
-const live = ['ENERGY', 'TONE', 'BOUNCE', 'REVERB'].map((t, i) => knob('#live', t.toLowerCase(), t, { print: 'KNOB' + (i + 1), px: 5, shown: 1, turn: n => send('hp_turn', K1 + i, d[3] === 1 ? Math.sign(n) : n, 0) }));
+const live = ['ENERGY', 'TONE', 'BOUNCE', 'REVERB'].map((t, i) => knob('#live', t.toLowerCase(), t, { print: 'KNOB' + (i + 1), px: 5, shown: 1, turn: n => i === 1 && delayKnob() ? delayTurn(n) : send('hp_turn', K1 + i, d[3] === 1 ? Math.sign(n) : n, 0) }));
 
 /* ---------- buttons and keys ---------- */
 function press(el, down, up, slide) {                // slide: dragging on the button, in steps: up and down, or (true) sideways
@@ -179,7 +189,7 @@ const PRINT = ['FX', 'SEL', 'ENV', 'LFO', 'EDIT', 'GLO', 'HOME', 'SAVE', 'ARP', 
 const SLOT = [0, 1, 2, 4, 5, 7, 8, 9, 11, 12, 14];      // the upper keys: each sits between this lower key and the next
 const make = (home, label, name) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.setAttribute('aria-label', name || label.toLowerCase()); $(home).append(b); return b; };
 const place = (b, i, half) => { b.style.setProperty('--i', i); b.style.setProperty('--j', i - half * 8); b.style.setProperty('--half', half); };
-const btn = BUTTONS.map((t, i) => { const b = make(i > 11 ? '#oct' : '#btns', t); if (PRINT[i] !== t) b.dataset.p = PRINT[i]; b.style.setProperty('--c', LC[i] || '#ffe52e'); /* t0: TRACK held as the very first thing, before there is any sound to count the time; it counts from when the finger lifts */ let t0 = 0; press(b, () => { t0 = i === 8 && !port ? performance.now() : 0; sendClicks(); send('hp_button', i, 1); }, () => { sendClicks(); const up = () => send('hp_button', i, 0); if (t0 && performance.now() - t0 > 2000) setTimeout(up, 2150); else up(); }, i < 5 && ((n, side) => side ? send('hp_turn', NEW, n, 0) : send('hp_level', i, n))); return b; });
+const btn = BUTTONS.map((t, i) => { const b = make(i > 11 ? '#oct' : '#btns', t); if (PRINT[i] !== t) b.dataset.p = PRINT[i]; b.style.setProperty('--c', LC[i] || '#ffe52e'); /* t0: TRACK held as the very first thing, before there is any sound to count the time; it counts from when the finger lifts */ let t0 = 0; press(b, () => { t0 = i === 8 && !port ? performance.now() : 0; sendClicks(); send('hp_button', i, 1); }, () => { sendClicks(); if (i < 5) delayDone(); const up = () => send('hp_button', i, 0); if (t0 && performance.now() - t0 > 2000) setTimeout(up, 2150); else up(); }, i < 5 && ((n, side) => side ? send('hp_turn', NEW, n, 0) : send('hp_level', i, n))); return b; });
 const timed = i => i < 8 && i !== 4;
 const fxDrag = (i, slow) => (n, side) => { if (d[136]) return; if (!side) { const k = slow(n); if (k) send('hp_turn', K1, k, 0); } else if (timed(i)) { const o = n > 0 ? 13 : 12; send('hp_button', o, 1); send('hp_button', o, 0); } };
 const mov = MOVES.map((t, i) => { const b = make('#moves', t), s = SLOT[i]; place(b, s + .5, s > 7 ? 1 : 0); let part = 0; press(b, () => { part = 0; send('hp_move', i, 1); }, () => send('hp_move', i, 0), fxDrag(i, n => { part += n / 2; const k = Math.trunc(part); part -= k; return k; })); return b; });      // nothing is heard until you let go: until then it is only set up. A tap on, a tap off; BUILD and DROP end by themselves. While a key is held the knobs set its strength and OCT its speed. A mouse cannot hold one thing and turn another, so dragging the key does both: up and down strength, sideways speed
@@ -229,19 +239,20 @@ function lights() {
   const riffs = d[121] ? held * 32 + d[121] : 0; if (key._r !== riffs) { key._r = riffs; key.forEach((k, i) => { k.textContent = i >= d[121] ? '' : held === 0 ? 'SNARE' : held === 1 && i < 2 ? ['OFF BEAT', 'PUMP'][i] : i + 1; }); $('#keys').classList.toggle('riffs', !!riffs); if (riffs) $('#keys').style.setProperty('--c', LC[held]); else key._sel = -1; }
   const keepIt = page === 4 && (d[80] === 1 || d[80] === 2 || d[80] === 5) ? 'SAVE' : 'CLIPS'; if (btn[7].textContent !== keepIt) { btn[7].textContent = keepIt; btn[7].setAttribute('aria-label', keepIt === 'SAVE' ? 'save as your own sound' : 'clips'); }
   const ed = page === 4, ep = d[80], touching = keysDown.size > 0, ADD = ['ADD DRUMS', 'ADD BASS', 'ADD CHORDS', 'ADD LEAD', 'ADD CANDY'], L = ['ANIMAL', 'SONG', ADD[lack] || 'NEW RIFFS', 'ENERGY', 'TONE', 'BOUNCE', 'REVERB'];
-  if (held >= 0) { L[0] = 'WHO PLAYS'; L[1] = held ? 'SOUND' : 'DRUM KIT'; L[2] = d[13 + held] & 5 ? 'NEW RIFF' : ADD[held]; L[3] = 'LEVEL'; if (ed && ep === 5 && held) [L[3], L[4], L[5], L[6]] = editKnobs(5, held, 0, 1); else if (held) { L[4] = 'ATTACK'; L[5] = 'LENGTH'; L[6] = 'RELEASE'; } }
+  if (held >= 0) { L[0] = 'WHO PLAYS'; L[1] = held ? 'SOUND' : 'DRUM KIT'; L[2] = d[13 + held] & 5 ? 'NEW RIFF' : ADD[held]; L[3] = 'LEVEL'; if (ed && ep === 5 && held) [L[3], L[4], L[5], L[6]] = editKnobs(5, held, 0, 1); else if (held) { L[4] = 'DELAY'; L[5] = 'REVERB'; L[6] = 'RELEASE'; } }
   else if (ed) { L[0] = 'PAGE'; L[1] = sel ? 'SOUND' : 'DRUM KIT'; L[2] = 'BUSY'; [L[3], L[4], L[5], L[6]] = editKnobs(ep, sel, touching); }
   else if (page === 1) { L[3] = 'KEY'; L[4] = 'A OR B'; L[5] = d[85] ? 'FOLLOW' : 'SPEED'; if (d[85]) L[6] = ''; }
+  else if (d[139] & 1) { L[4] = 'HIGH'; L[5] = 'MID'; L[6] = 'LOW'; }
   const fxh = held < 0 && d[135] >> 16 & 1; if (fxh) L[3] = L[4] = L[5] = L[6] = 'STRENGTH';      // an effect's key is held
-  [charEl, grooveEl, newEl, ...live].forEach((k, i) => { const t = L[i], own = fxh && i > 2 || (held >= 0 ? held > 0 || i < 4 : ed ? true : page === 1 && i > 2), c = own ? fxh && i > 2 ? '#ffe52e' : held >= 0 ? LC[held] : ed ? LC[sel] : '#ffe52e' : ''; if (k._t !== t + c) { k._t = t + c; k.lastChild.textContent = t; k.setAttribute('aria-label', t.toLowerCase()); k.classList.toggle('mine', own && !!t); k.style.setProperty('--h1', c); } });
-  const oc = d[123] || (d[134] ? (d[134] & 255) === 2 ? 4 : 5 : 0); if (btn[12]._m !== oc) { btn[12]._m = oc; [['OCTAVE -', 'OCTAVE +'], ['SHORTER', 'LONGER'], ['REVERB -', 'REVERB +'], ['UNDO', 'REDO'], ['SLOWER', 'FASTER'], ['SHORTER', 'LONGER']][oc].forEach((t, i) => { const b = btn[12 + i]; b.textContent = t; b.setAttribute('aria-label', ['keys an octave down', 'keys an octave up', 'shorter loop', 'longer loop', 'smaller reverb', 'bigger reverb', 'undo', 'redo', 'effect slower', 'effect faster', 'effect shorter', 'effect longer'][oc * 2 + i]); }); }
-  for (const e of [btn[12], btn[13]]) if (e._c !== (oc > 1 ? 9 : hue)) { e._c = oc > 1 ? 9 : hue; e.style.setProperty('--c', LC[e._c] || '#fff3e2'); }
+  [charEl, grooveEl, newEl, ...live].forEach((k, i) => { const t = L[i], own = fxh && i > 2 || (held >= 0 ? held > 0 || i < 4 : ed ? true : page === 1 ? i > 2 : page === 0 && d[139] & 1 && i > 3), c = own ? fxh && i > 2 ? '#ffe52e' : held >= 0 ? LC[held] : ed ? LC[sel] : '#ffe52e' : ''; if (k._t !== t + c) { k._t = t + c; k.lastChild.textContent = t; k.setAttribute('aria-label', t.toLowerCase()); k.classList.toggle('mine', own && !!t); k.style.setProperty('--h1', c); } });
+  const oc = d[123] || (ed && !fxh && sel ? 6 : 0) || (d[134] ? (d[134] & 255) === 2 ? 4 : 5 : 0); if (btn[12]._m !== oc) { btn[12]._m = oc; [['OCTAVE -', 'OCTAVE +'], ['SHORTER', 'LONGER'], ['REVERB -', 'REVERB +'], ['UNDO', 'REDO'], ['SLOWER', 'FASTER'], ['SHORTER', 'LONGER'], ['RIFF DOWN', 'RIFF UP']][oc].forEach((t, i) => { const b = btn[12 + i]; b.textContent = t; b.setAttribute('aria-label', ['keys an octave down', 'keys an octave up', 'shorter loop', 'longer loop', 'smaller reverb', 'bigger reverb', 'undo', 'redo', 'effect slower', 'effect faster', 'effect shorter', 'effect longer', 'the whole riff an octave down', 'the whole riff an octave up'][oc * 2 + i]); }); }
+  for (const e of [btn[12], btn[13]]) if (e._c !== (oc > 1 && oc < 6 ? 9 : hue)) { e._c = oc > 1 && oc < 6 ? 9 : hue; e.style.setProperty('--c', LC[e._c] || '#fff3e2'); }
   if (mov._f !== d[59]) { mov._f = d[59]; mov[10].textContent = CAST[d[59]].sig; mov[10].setAttribute('aria-label', CAST[d[59]].sig.toLowerCase()); }
   if (mov._l !== d[136]) { mov._l = d[136]; $('#board').classList.toggle('little', !!d[136]); mov.forEach((b, i) => b.setAttribute('aria-label', d[136] ? 'black key ' + (i + 1) : moveName(i).toLowerCase())); }
   mov.forEach((b, i) => { const on = !!(d[42] >> i & 1), wait = !!(d[137] >> i & 1); if (b._ap !== on) { b._ap = on; b.setAttribute('aria-pressed', on); } lamp(b, 'on', on || (wait && !calm.matches && performance.now() % 300 < 150)); lamp(b, 'wait', wait); });      // one that waits for its turn winks
   if (key._sel !== sel + page * 8) { key._sel = sel + page * 8; $('#keys').style.setProperty('--c', page === 2 || page === 3 ? '#ffe52e' : LC[sel]); key.forEach((k, i) => k.setAttribute('aria-label', page === 2 ? 'clip ' + (i + 1) : page === 4 ? 'step or key ' + (i + 1) : sel ? 'key ' + (i + 1) : drumName(i))); }
   key.forEach((b, i) => { lamp(b, 'on', !!(d[6] >> i & 1)); lamp(b, 'gl', !!(d[7] >> i & 1)); lamp(b, 'no', page === 0 && sel === 0 && !!(d[44] >> i & 1)); });
-  live.forEach((k, i) => { let v = ed ? ep === 1 || ep === 2 || (ep === 4 && i < 3) ? d[116 + i] + 64 : 64 : d[23 + i]; if (fxh) v = (d[135] >> 8 & 255) * 1.27; if (k._v !== v) { k._v = v; turnKnob(k, (v / 127 - .5) * 270); k.setAttribute('aria-valuenow', v); } });
+  live.forEach((k, i) => { let v = ed ? ep === 1 || ep === 2 || (ep === 4 && i < 3) ? d[116 + i] + 64 : 64 : d[23 + i]; if (held > 0 && (i === 1 || i === 2)) v = (d[140] >> (i - 1) * 16 & 127) * 1.27; else if (page === 0 && held < 0 && d[139] & 1 && i) v = d[139] >> i * 8 & 255; if (fxh) v = (d[135] >> 8 & 255) * 1.27; if (k._v !== v) { k._v = v; turnKnob(k, (v / 127 - .5) * 270); k.setAttribute('aria-valuenow', v); } });
   if (volEl._v !== volume) { volEl._v = volume; turnKnob(volEl, (volume / 100 - .5) * 270); volEl.setAttribute('aria-valuenow', volume); }
 }
 
@@ -337,7 +348,7 @@ function picture(now, dt) {
   }
   g.putImageData(img, 0, 0);
 }
-const soundName = (l, code) => { const p = code % 100, set = l && p >> 2 === 4 && d[125] >> (3 + l) & 1 ? 300 : !l || d[126] >> (l - 1) & 1 ? 0 : p === 12 && (l === 2 || l === 3) && d[125] >> l & 1 ? 200 : 100; return (names[l]?.[set + p] || '') + (code > 99 ? ' ' + (code / 100 | 0) : ''); };
+const soundName = (l, code) => { const p = code % 100, set = l === 4 && p >> 2 === 3 && d[126] & 512 ? 400 : l && p >> 2 === 4 && d[125] >> (3 + l) & 1 ? 300 : !l || d[126] >> (l - 1) & 1 ? 0 : p === 12 && (l === 2 || l === 3) && d[125] >> l & 1 ? 200 : 100; return (names[l]?.[set + p] || '') + (code > 99 ? ' ' + (code / 100 | 0) : ''); };
 const BARS = n => ({ 4: '¼ BAR', 8: '½ BAR', 16: '1 BAR', 32: '2 BARS', 64: '4 BARS' })[n] || '';
 function message(now) {                              // words only answer something you did. The instruments start at 202: nothing here may reach them
   const [m, a, b, age] = d.slice(31, 35), t = now / 160, sign = soundSign(now);
@@ -346,16 +357,20 @@ function message(now) {                              // words only answer someth
   if (!m || age > (m === 5 ? 1500 : 1100)) {          // what the effect that is on is set to, and the one whose key is held
     const f = d[135], q = (f & 255) - 1, h = f >> 16 & 1, on = (d[134] & 255) - 1, pill = (s, y) => { g.font = '800 14px "Barlow Condensed","Avenir Next Condensed","Arial Narrow",Arial,sans-serif'; const w = Math.ceil(g.measureText(s).width) + 18; box(120 - w / 2, y, w, 19, 9, '#0e0b14'); text(s, 120, y + 14.5, 14, '#ffe52e'); };
     if (h) pill(timed(q) ? 'DRAG KEY: UP/DOWN %, SIDEWAYS SPEED' : 'DRAG KEY UP OR DOWN', 132); if (h) pill(`${moveName(q)} ${f >> 8 & 255}%`, 154); if (on >= 0) pill(`${moveName(on)} ${timing(on, (d[134] >> 8 & 255) - 8)}`, 176);
-    if (h && f >> 17 & 1 && d[0]) pill('LET GO TO START', 110); else if (!h && d[137]) { const n = d[137] >> 16, k = n > 16 ? Math.ceil(n / 16) : Math.max(1, Math.ceil(n / 4)); pill(`${moveName((d[137] >> 12 & 15) - 1)} IN ${k} ${n > 16 ? 'BAR' : 'BEAT'}${k > 1 ? 'S' : ''}`, on >= 0 ? 154 : 176); } return; }      // it waits for its turn
+    if (h && f >> 17 & 1 && d[0]) pill('LET GO TO START', 110); else if (!h && d[137]) { const n = d[137] >> 16, y = on >= 0 ? 154 : 176, who = moveName((d[137] >> 12 & 15) - 1); if (n > 16) pill(`${who} IN ${Math.ceil(n / 16)} BARS`, y); else { const k = Math.max(1, Math.ceil(n / 4)); pill(who, y - 22); box(74, y - 1, 92, 22, 10, '#0e0b14'); for (let i = 0; i < 4; i++) { if (4 - i === k) { g.fillStyle = '#ffe52e'; g.beginPath(); g.arc(87 + i * 22, y + 10, 10, 0, 7); g.fill(); } text(4 - i, 87 + i * 22, y + 15.5, 16, 4 - i === k ? INK : '#8d86a0'); } } }      // whole bars, then the beats of the last one
+    if (d[138]) pill('TAP PARTS TO LEAVE THEM OUT', 88); return; }      // it waits for its turn
   const big = (x, c = "#ffe52e", z = 32) => wavy(x, null, 156, z, c, 3, t);
   if (m === 32) { const v = d[133]; box(24, 62, 192, 92, 10, '#0e0b14e0'); envCurve(36, 76, 168, 66, LC[a]); big(b === 0 ? 'ATTACK ' + ms(d[128]) : b === 4 ? 'RELEASE ' + ms(d[132]) : 'LENGTH ' + (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v), LC[a], 28); }
   const all = LC[a] || '#fff';                         // 5: every part at once
   if (m === 34 || m === 35) { wavy(moveName(a), null, 122, 24, '#fff', 2, t); if (m === 34) big(b & 48 && age < 500 ? b & 16 ? (a === 1 ? 'FASTEST' : 'SHORTEST') : a === 1 ? 'SLOWEST' : 'LONGEST' : timing(a, (b & 15) - 8), '#ffe52e', 34); else { big(b + '%', '#ffe52e', 28); box(30, 187, 180, 12, 6, INK); box(33, 190, 174 * b / 100, 6, 3, '#ffe52e'); } }
   if (m === 36) { wavy('LITTLE HANDS', null, 118, 28, '#ffe52e', 2, t); if (a === 2) { box(30, 160, 180, 14, 7, INK); box(33, 163, 174 * Math.min(100, b) / 100, 8, 4, '#ffe52e'); wavy(d[136] ? 'KEEP HOLDING: EFFECTS' : 'KEEP HOLDING: ON', null, 180, 18, '#fff', 0, t); } else { wavy(a ? 'ON' : 'OFF', null, 148, 36, '#fff', 2, t); if (!a) wavy('EFFECTS ARE BACK', null, 186, 16, '#fff', 0, t); } }
+  if (m === 37) big(LAYERS[a] + (b ? ' COMES BACK' : ' STAYS OUT'), b ? LC[a] : '#fff', 26); else if (m === 38) big('CANCELLED'); else if (m === 39) { big(a ? 'HIGH MID LOW' : 'TONE BOUNCE', '#ffe52e', 28); wavy(a ? 'TAP TRACK TO GO BACK' : 'AND REVERB', null, 130, 16, '#fff', 0, t); } else if (m === 43) big('RIFF ' + (a > 0 ? '+' : a < 0 ? '−' : '') + Math.abs(a) + (a ? ' OCTAVE' + (Math.abs(a) > 1 ? 'S' : '') : ' AS WRITTEN'), LC[b], 26);
+  if (m === 40 || m === 41) { const l = d[140] >> 8 & 7, on = LC[l] || '#ffe52e'; box(24, 118, 192, 62, 10, '#0e0b14e0'); text('DELAY', 120, 134, 14, '#fff'); [[['¼', '½', '¾', '1'][d[141] - 1] + ' BEAT', m === 41], [(d[140] & 127) + '%', m === 40]].forEach(([s, now], i) => { box(30 + i * 92, 140, 88, 32, 8, now ? on : '#2b2636'); text(s, 74 + i * 92, 163, 21, now ? INK : '#cfc6dd'); }); }      // both values, the one that moved in colour
+  if (m === 42) { big('REVERB ' + b + '%', LC[a], 28); box(30, 187, 180, 12, 6, INK); box(33, 190, 174 * b / 100, 6, 3, LC[a]); }
   if (m === 33) big(LAYERS[a] + (b ? ' ON' : ' OFF'), b ? LC[a] : '#fff');
   if (m === 1) big(a + ' BPM'); else if (m === 2) big('SAVED'); else if (m === 4) big(BARS(b), LC[a]); else if (m === 5) big(soundName(a, b), LC[a], 28);
   else if (m === 6) big('ADDED', LC[a]); else if (m === 7) big(a === 8 ? d[136] ? 'HOLD FOR EFFECTS' : 'HOLD: LITTLE HANDS' : 'HOLD TO EDIT', '#fff', 26);
-  else if (m === 8) { box(40, 176, 160, 20, 10, INK); const v = b / 127; if (a === 1) { box(118, 180, 4, 12, 0, '#8d86a0'); box(v < .5 ? 44 + 152 * v : 120, 180, Math.max(3, Math.abs(v - .5) * 152), 12, 5, '#ffe52e'); } else box(44, 180, 152 * v + 2, 12, 6, '#ffe52e'); }
+  else if (m === 8) { box(40, 176, 160, 20, 10, INK); const v = b === 64 && a > 3 ? .5 : b / 127; if (a > 3) wavy(['HIGH', 'MID', 'LOW'][a - 4], null, 140, 26, '#fff', 2, t); if (a === 1 || a > 3) { box(118, 180, 4, 12, 0, '#8d86a0'); box(v < .5 ? 44 + 152 * v : 120, 180, Math.max(3, Math.abs(v - .5) * 152), 12, 5, '#ffe52e'); } else box(44, 180, 152 * v + 2, 12, 6, '#ffe52e'); }
   else if (m === 9) big(grooveName(d[59], a)); else if (m === 10) big('FRESH!', all); else if (m === 11) big('TWIST', all); else if (m === 12) big('BACK', all); else if (m === 13) big('SWAPPED'); else if (m === 16) big(LAYERS[a], LC[a]); else if (m === 17) big(b & 1 ? b & 2 ? 'BUSIEST' : 'BUSIER' : b & 2 ? 'SIMPLEST' : 'SIMPLER', LC[a]);
   else if (m === 20) big(['UNDONE', 'REDONE', 'NOTHING TO UNDO', 'NOTHING TO REDO'][a], '#fff', 26); else if (m === 21) big(a ? ['', 'ALL 64 ARE FULL', 'REMOVED', 'TURN A KNOB FIRST'][a] : 'KEPT AS YOURS', LC[d[2]], 26);
   else if (m === 22) big(SCALES[a].toUpperCase(), '#ffe52e', 26); else if (m === 23) big(CAST[a].name + '’S CHORDS', CAST[a].acc, 26); else if (m === 24) big(a ? names[0][(a - 1 >> 1) * 4 + (a - 1 & 1)] : 'OWN KIT', LC[0], 26); else if (m === 26) big(b ? 'OWN KEY' : 'FOLLOWS THE SONG', LC[a], 26); else if (m === 28) big(a === 1 && b < 2 ? ['OFF-BEAT', 'PUMPING'][b] : 'RIFF ' + (b + 1), LC[a]); else if (m === 31) big(a ? `OCTAVE ${a > 0 ? '+' : '-'}${Math.abs(a)}` : 'OCTAVE 0', LC[b]); else if (m === 30) big(`REVERB ${a}%`); else if (m === 29) big(['NO SNARE', 'SNARE'][a], LC[0]); else if (m === 27) big('NO ROOM FOR MORE', '#fff', 24);
@@ -409,7 +424,7 @@ const noteName = m => (d[29] ? MAJ : MIN)[m % 12];
 const chordName = deg => { const s = SEMI[d[110]], at = k => s[k % 7] + 12 * (k / 7 | 0), t = at(deg + 2) - at(deg), f = at(deg + 4) - at(deg); return noteName(d[28] + s[deg]) + (f === 6 ? '°' : f === 8 ? '+' : t === 3 ? 'm' : ''); };
 function editPage(now) {
   g.fillStyle = '#14101cc4'; g.fillRect(0, 0, 240, 240); const p = d[80], sel = d[2], c = LC[sel], touching = keysDown.size > 0, sus = p === 5 && btn[sel]?.classList.contains('down'), lab = editKnobs(p, sel, touching, sus), t = now / 300;
-  wavy(['STEPS', 'SOUND', 'SHAPE', 'CHORDS', 'KIT', 'ENVELOPE'][p], 5, 3, 25, c, calm.matches ? 0 : 2, t);
+  wavy(['STEPS', 'SOUND', 'SHAPE', 'CHORDS', 'KIT', 'ENVELOPE'][p] + (!p && sel && d[142] ? ' ' + (d[142] > 0 ? '+' : '−') + Math.abs(d[142]) : ''), 5, 3, 25, c, calm.matches ? 0 : 2, t);
   const cell = i => [4 + (i % 8) * 29.2, 62 + (i >> 3) * 54], sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v), val = ['', '', '', ''];
   if (p === 0) {
     const len = d[8 + sel], bars = Math.max(1, len / 16), now16 = d[1] % len, s = d[88 + (d[82] & 15)], has = d[82] >= 0 && s > 0;
@@ -442,7 +457,7 @@ function keepPage(now) {
 }
 function frame(now) {
   requestAnimationFrame(frame); const dt = Math.min(.1, (now - last) / 1000); if (dt < .024) return; last = now;
-  if (!port && peek) d = new Int32Array(peek.memory.buffer, peek.hp_disp(), 138).slice();
+  if (!port && peek) d = new Int32Array(peek.memory.buffer, peek.hp_disp(), 143).slice();
   lights(); picture(now, dt); [mainPage, setupPage, shelfPage, keepPage, editPage][d[3]](now); if (d[3] !== 1) keySign();   // SETUP already shows it large
 }
 requestAnimationFrame(frame);

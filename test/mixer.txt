@@ -1,0 +1,41 @@
+# ARP tapped: the mixer's knobs; an instrument held: its delay; GLO: the delay's time
+wait 700
+press ARP
+wait 2300
+release ARP
+turn PRESET 2
+tap PLAY
+wait 2500
+tap ARP
+wait 200
+shot p0.png
+turn K4 -9
+wait 200
+shot p1.png
+wait 1400
+shot p2.png
+turn K4 -30
+turn K2 5
+wait 200
+shot p3.png
+tap ARP
+wait 1500
+shot p4.png
+press LFO
+wait 700
+shot p5.png
+turn K2 8
+wait 200
+shot p6.png
+release LFO
+wait 1400
+tap GLO
+wait 1400
+turn K4 1
+wait 200
+shot p7.png
+tap HOME
+wait 100
+tap HOME
+wait 200
+shot p8.png

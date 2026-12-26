@@ -1,0 +1,34 @@
+# an instrument held, KNOB2: a click by itself is the delay's time, a spin is how much, both ways
+wait 700
+press ARP
+wait 2300
+release ARP
+turn PRESET 2
+tap PLAY
+wait 2500
+press LFO
+wait 700
+shot p0.png
+turn K2 1
+wait 400
+shot p1.png
+wait 600
+turn K2 -1
+wait 400
+turn K2 -1
+wait 400
+shot p2.png
+wait 600
+turn K2 8
+wait 200
+shot p3.png
+wait 1200
+shot p4.png
+release LFO
+wait 1400
+tap GLO
+wait 1400
+turn K4 1
+wait 200
+shot p5.png
+tap HOME

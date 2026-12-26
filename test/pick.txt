@@ -1,0 +1,50 @@
+# DROP! held: which parts come back; and any other effect's key calls a held one off
+wait 700
+press ARP
+wait 2300
+release ARP
+turn PRESET 2
+tap PLAY
+wait 2500
+key b4 down
+wait 200
+shot p0.png
+tap ENV
+wait 200
+shot p1.png
+wait 1300
+shot p2.png
+tap FX
+wait 100
+tap FX
+wait 300
+shot p3.png
+wait 1200
+key b4 up
+wait 300
+shot p4.png
+wait 9000
+shot p5.png
+key b1 down
+wait 700
+key b2 down
+wait 200
+shot p6.png
+key b2 up
+key b1 up
+wait 1500
+shot p7.png
+key b8 down
+wait 60
+key b8 up
+wait 60
+shot p8.png
+key b6 down
+wait 60
+key b6 up
+wait 1500
+shot p9.png
+wait 460
+shot p10.png
+wait 460
+shot p11.png

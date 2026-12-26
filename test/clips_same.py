@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (C) 2026 Hidden Forest
-# clips and the kept loop from an earlier version sound the same here, to the last bit: OLD=e_FM1v12 (1.0, the usual) or e_FM1v14 (1.1)
+# clips and the kept loop from an earlier version sound the same here, to the last bit: OLD=e_FM1v12 (1.0, the usual), e_FM1v14 (1.1) or e_FM1v15 (1.2)
 from eng import *
 OLD=os.environ.get('OLD','e_FM1v12')
 F=0; NP=3840*61

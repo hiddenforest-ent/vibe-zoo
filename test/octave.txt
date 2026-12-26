@@ -1,0 +1,18 @@
+# the edit pages: OCT- and OCT+ move the whole riff
+wait 700
+turn PRESET 2
+tap PLAY
+tap ENV
+wait 200
+press SEQ
+wait 700
+release SEQ
+wait 1500
+shot p0.png
+tap OCT+
+wait 200
+shot p1.png
+wait 200
+tap OCT+
+wait 1500
+shot p2.png

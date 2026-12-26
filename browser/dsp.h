@@ -60,7 +60,7 @@ static inline void svr(svf_t *z, const svc_t *c, float x, float *lp, float *bp, 
 
 /* ---------------------------------------------------------------- drums: 16, one voice each */
 enum { D_KICK, D_KICK2, D_CLAP, D_SNARE, D_HAT, D_OPEN, D_RIDE, D_SHAKE, D_TAMB, D_RIM, D_CONGA, D_CONGLO, D_BELL, D_TOM, D_CRASH, D_SNAP, ND };
-enum { D_CLAVE = ND, D_GUIRO, D_TIMBALE, D_BONGO, D_TANK, D_PIPE, D_ANVIL, D_CLANG, D_STATIC, D_BLOCK, D_LOBLOCK, D_TICK, D_GHOST };      /* what rim, tambourine, tom and snap turn into in Toco's kits; and conga, low conga, bell, tom and shaker in techno: all metal */
+enum { D_CLAVE = ND, D_GUIRO, D_TIMBALE, D_BONGO, D_TANK, D_PIPE, D_ANVIL, D_CLANG, D_STATIC, D_BLOCK, D_LOBLOCK, D_TICK, D_GHOST, D_SOFTHAT, D_SOFTOPEN, D_SOFTRIDE };      /* what rim, tambourine, tom and snap turn into in Toco's kits; and conga, low conga, bell, tom and shaker in techno: all metal */
 static u8 KM[16];                                /* the model each drum uses, from the kit */
 static float KT[16], KD[16], KL[16], KP[10] = {47.f, 175.f, 34.f, .021f, .05f, .105f, 2.1f, .28f, 1.3f, .55f};     /* the kit in use, worked out by kit_set */
 typedef struct { u8 on; float t, v, ph, ph2, e, e2, mp[6]; svf_t f, g; float lp; } drum_t;
@@ -118,6 +118,9 @@ static void drum_render(float *l, float *r, float *rv, u32 n, float room, float 
         case D_ANVIL: svc(&c, 4800.f * tu, 2.6f); d1 = decay(.045f * de); d2 = decay(.006f * de); end = .32f * de; break;
         case D_CLANG: svc(&c, 1150.f * tu, 1.1f); d1 = decay(.13f * de); d2 = decay(.02f * de); end = .9f * de; break;
         case D_STATIC: svc(&c, 9000.f * tu, 1.f); d1 = decay(.018f * de); d2 = d1; end = .12f * de; break;
+        case D_SOFTHAT: svc(&c, 5600.f * tu, .8f); d1 = decay(.02f * de); d2 = d1; end = .16f * de; break;
+        case D_SOFTOPEN: svc(&c, 4700.f * tu, .75f); d1 = decay(.075f * de); d2 = d1; end = .5f * de; break;
+        case D_SOFTRIDE: svc(&c, 3300.f * tu, .7f); d1 = decay(.16f * de); d2 = decay(.012f * de); end = .9f * de; break;
         case D_BLOCK: d1 = decay(.016f * de); d2 = decay(.005f * de); end = .16f * de; break;
         case D_LOBLOCK: d1 = decay(.024f * de); d2 = decay(.007f * de); end = .22f * de; break;
         case D_TICK: svc(&c, 3400.f * tu, 1.6f); d1 = decay(.007f * de); d2 = d1; end = .07f * de; break;
@@ -164,6 +167,8 @@ static void drum_render(float *l, float *r, float *rv, u32 n, float room, float 
             case D_ANVIL: x->ph = wrap(x->ph + 2130.f * tu * ISR); x->e *= d1; x->e2 *= d2; svr(&x->f, &c, metal(x, 3.7f * tu) + ns * x->e2, &lo, &bp, &hp); o = (bp * 1.5f + sn(x->ph) * .18f) * x->e * 2.6f; break;
             case D_CLANG: x->ph = wrap(x->ph + 92.f * tu * ISR); x->e *= d1; x->e2 *= d2; svr(&x->f, &c, metal(x, .83f * tu) * 1.4f + ns * (.25f + x->e2 * 2.f), &lo, &bp, &hp); o = sat(bp * x->e * 2.2f) * .9f + sn(x->ph) * x->e2 * .6f; break;
             case D_STATIC: svr(&x->f, &c, metal(x, 2.9f * tu) * 1.2f + ns * .4f, &lo, &bp, &hp); x->e *= d1; o = hp * x->e * 2.6f; break;
+            case D_SOFTHAT: case D_SOFTOPEN: svr(&x->f, &c, ns, &lo, &bp, &hp); x->g.a += (bp - x->g.a) * .5f; x->e *= d1; o = x->g.a * x->e * (md == D_SOFTHAT ? 1.5f : .85f); break;      /* only the middle of the noise: no edge at the top, no ring */
+            case D_SOFTRIDE: svr(&x->f, &c, ns, &lo, &bp, &hp); x->e *= d1; x->e2 *= d2; o = bp * (x->e * .4f + x->e2 * .6f); break;
             case D_BLOCK: case D_LOBLOCK: { float w = md == D_BLOCK ? 905.f : 548.f; x->ph = wrap(x->ph + w * tu * ISR); x->ph2 = wrap(x->ph2 + w * 2.42f * tu * ISR); x->e *= d1; x->e2 *= d2; o = (sn(x->ph) * x->e + sn(x->ph2) * x->e2 * .5f + ns * x->e2 * .12f) * .75f; break; }      /* wood: two partials, gone at once */
             case D_TICK: svr(&x->f, &c, ns, &lo, &bp, &hp); x->e *= d1; o = bp * x->e * 2.4f; break;
             case D_GHOST: x->ph = wrap(x->ph + (186.f + 60.f * x->e) * tu * ISR); x->e *= d1; x->e2 *= d2; svr(&x->f, &c, ns, &lo, &bp, &hp); o = sn(x->ph) * x->e * .22f + (hp * .5f + bp * .4f) * x->e2 * .56f; break;      /* a snare barely touched */
@@ -194,15 +199,18 @@ typedef struct {
 } patch_t;
 #include "patches.h"
 /* sound effects the candy layer places: no pitch */
-enum { X_ZAP, X_RISER, X_CRASH, X_REV, X_BLIP, X_DROP, X_RIMECHO, X_CHIRP, X_FUZZ, X_RUMBLE, X_SWOOP, X_LASER, X_METAL, X_TAPE, X_BURST, X_HISS, NX };
+enum { X_ZAP, X_RISER, X_CRASH, X_REV, X_BLIP, X_DROP, X_RIMECHO, X_CHIRP, X_FUZZ, X_RUMBLE, X_SWOOP, X_LASER, X_METAL, X_TAPE, X_BURST, X_HISS, X_LOTOM, NX };
 static const patch_t FXP = {"FX", T_FX, {0}, .001f, 1.f, 1.f, .05f, 16000.f, .7f, 0, 1.f, 0, 1.f, .3f, .35f, .3f, .5f, 0};
 
-static void kit_set(int kit, const u8 *sw, i8 (*tw)[4], int steel)      /* kit: animal times 2, plus which. sw: drums borrowed from another kit (1 up); tw: pitch, length, level, tone of each. steel: in techno's kits, 1 metal for congas, 3 wood blocks, a tick and a soft snare, 0 as they were */
+static void kit_set(int kit, const u8 *sw, i8 (*tw)[4], int steel)      /* kit: animal times 2, plus which. sw: drums borrowed from another kit (1 up); tw: pitch, length, level, tone of each. steel: in techno's kits, 1 metal for congas, 3 wood blocks, a tick and a soft snare, 0 as they were; 4 more: softer hats */
 {
-    int i; for (i = 0; i < 16; i++) { int c = sw[i] ? sw[i] - 1 : kit; const dkit_t *q = c < NC * 2 ? &KIT[c >> 1][c & 1] : &KIT4[c & 1]; const float *f = &q->kf; float t = q->tune[i], d = q->dec[i], l = (q->lev[i] ? ex2((float)q->lev[i] * .083048f) : 1.f) * q->gain;
+    int i; for (i = 0; i < 16; i++) { int soft = steel & 4, c = sw[i] ? sw[i] - 1 : kit; const dkit_t *q = c < NC * 2 ? &KIT[c >> 1][c & 1] : &KIT4[c & 1]; const float *f = &q->kf; float t = q->tune[i], d = q->dec[i], l = (q->lev[i] ? ex2((float)q->lev[i] * .083048f) : 1.f) * q->gain;
         t += (float)tw[i][0] * .25f; d += (float)tw[i][1] * .28f; if (tw[i][2]) l *= tw[i][2] < -62 ? 0.f : ex2((float)tw[i][2] * (tw[i][2] < 0 ? .06f : .025f));
-        KM[i] = (u8)i; if (c >> 1 == C_TOCO) KM[i] = i == D_RIM ? D_CLAVE : i == D_TAMB ? D_GUIRO : i == D_TOM ? D_TIMBALE : i == D_SNAP ? D_BONGO : (u8)i; if (steel && (c >> 1 == C_SSSVEN || c >= NC * 2)) { int w = steel == 3; KM[i] = i == D_CONGA ? w ? D_BLOCK : D_TANK : i == D_CONGLO ? w ? D_LOBLOCK : D_PIPE : i == D_BELL ? w ? D_TICK : D_ANVIL : i == D_TOM ? w ? D_GHOST : D_CLANG : i == D_SHAKE && !w ? D_STATIC : (u8)i;
+        KM[i] = (u8)i; if (c >> 1 == C_TOCO) KM[i] = i == D_RIM ? D_CLAVE : i == D_TAMB ? D_GUIRO : i == D_TOM ? D_TIMBALE : i == D_SNAP ? D_BONGO : (u8)i; if (steel & 3 && (c >> 1 == C_SSSVEN || c >= NC * 2)) { int w = (steel & 3) == 3; KM[i] = i == D_CONGA ? w ? D_BLOCK : D_TANK : i == D_CONGLO ? w ? D_LOBLOCK : D_PIPE : i == D_BELL ? w ? D_TICK : D_ANVIL : i == D_TOM ? w ? D_GHOST : D_CLANG : i == D_SHAKE && !w ? D_STATIC : (u8)i;
             if (w && (KM[i] >= D_BLOCK || i == D_SHAKE)) { t = q->tune[i] * .4f + (float)tw[i][0] * .25f; d = (float)tw[i][1] * .28f; if (i == D_SHAKE) l *= .7f; } }
+        if (soft && (i == D_HAT || i == D_OPEN || i == D_RIDE || i == D_CRASH)) {
+            if (c >> 1 == C_SSSVEN || c >= NC * 2) { KM[i] = i == D_HAT ? D_SOFTHAT : i == D_OPEN ? D_SOFTOPEN : D_SOFTRIDE; t = q->tune[i] * .3f + (float)tw[i][0] * .25f; if (i == D_CRASH) { d += 8.f; l *= 2.2f; } }
+            else if (c >> 1 == C_STRETCH || c >> 1 == C_LEROY) l *= .56f; }
         KT[i] = t != 0 ? ex2(t * (1.f / 12.f)) : 1.f; KD[i] = d != 0 ? ex2(d * (1.f / 6.f)) : 1.f; KL[i] = l; KO[i] = (float)tw[i][3] * (1.f / 64.f);
         if (i == 0) { int j; for (j = 0; j < 8; j++) KP[j] = f[j]; if (tw[0][0]) { KP[0] *= KT[0]; KP[1] *= KT[0]; KP[2] *= KT[0]; } if (tw[0][1]) KP[5] *= KD[0]; }
         if (i == 4) { KP[8] = f[8]; KP[9] = f[9]; } }
@@ -237,7 +245,7 @@ static void wt_init(void)
 static inline float wt(const float *a, const float *b, float m, float p) { float q = p * WL, f; i32 i = (i32)q; if (i >= WL) i = WL - 1; f = q - (float)i; { float x = a[i] + (a[i + 1] - a[i]) * f, y = b[i] + (b[i + 1] - b[i]) * f; return x + (y - x) * m; } }
 static float trim_of(const patch_t *p)
 {
-    return p->trim > 0 ? p->trim : p >= &PATCH3[0][0] && p < &PATCH3[0][0] + 16 ? TRIM3[p - &PATCH3[0][0]] : p >= PATCH2 && p < PATCH2 + sizeof PATCH2 / sizeof *PATCH2 ? TRIM2[p - PATCH2] : p >= &PATCH[0][0][0] && p < &PATCH[0][0][0] + NC * 16 ? TRIM[0][0][p - &PATCH[0][0][0]] : 1.f;
+    return p->trim > 0 ? p->trim : p >= PATCH4 && p < PATCH4 + 4 ? TRIM4[p - PATCH4] : p >= &PATCH3[0][0] && p < &PATCH3[0][0] + 16 ? TRIM3[p - &PATCH3[0][0]] : p >= PATCH2 && p < PATCH2 + sizeof PATCH2 / sizeof *PATCH2 ? TRIM2[p - PATCH2] : p >= &PATCH[0][0][0] && p < &PATCH[0][0][0] + NC * 16 ? TRIM[0][0][p - &PATCH[0][0][0]] : 1.f;
 }
 static float note_r;
 static voice_t *note_on(int layer, const patch_t *p, float midi, float vel, int gate, int tag, int fx)
@@ -262,7 +270,7 @@ static void all_off(void) { int i; for (i = 0; i < NV; i++) { vo[i].rel = 1; vo[
 static void voice_render(voice_t *v, float *l, float *r, float *dl, float *rv, u32 n, float lev, float ech, float wet, float all)
 {
     const patch_t *p = v->p; u32 i, j; float ka = ISR / p->a, kd = decay(p->d), kr = decay(v->rk > 0 ? v->rk : p->r), kf = decay(p->type == T_303 && v->vel > .9f ? p->fdec * .65f : p->fdec), post = p->h[1], ki = decay(p->type == T_FM ? p->h[2] : .1f);
-    float g = p->level * lev * v->vel * v->trim * lay_amp[v->layer], w = p->width, dt = v->f * ISR, sdl = p->dly * ech, srv = p->rev * wet + (v->layer == 1 ? 0 : all);
+    float g = p->level * lev * v->vel * v->trim * lay_amp[v->layer], w = p->width, dt = v->f * ISR, sdl = ech < 0 ? -ech : p->dly * ech, srv = wet < 0 ? -wet : p->rev * wet + (v->layer == 1 ? 0 : all);      /* below 0: that much, whatever the sound */
     float dts = p->slow > 0 ? ISR / p->slow : ISR;
     static const float HN[6] = {1, 2, 3, 4, 6, 8};
     for (i = 0; i < n; i += 16) {
@@ -309,6 +317,7 @@ static void voice_render(voice_t *v, float *l, float *r, float *dl, float *rv, u
                 case X_RUMBLE: v->ph[0] = wrap(v->ph[0] + (43.f + 10.f * ex2(-t * 30.f)) * ISR); a = sat((sn(v->ph[0]) + noise() * .1f) * 3.f) * clampf(t * 40.f, 0, 1) * ex2(-t * 9.f) * 1.6f; break;
                 case X_SWOOP: { float d2 = 330.f * ex2(t < .5f ? t * 4.f : 2.f) * ISR; v->ph[0] = wrap(v->ph[0] + d2); v->ph[1] = wrap(v->ph[1] + d2 * 1.012f); v->ph[2] = wrap(v->ph[2] + d2 * .99f); a = (saw(v->ph[0], d2) + saw(v->ph[1], d2) + saw(v->ph[2], d2)) * .2f * clampf(t * 5.f, 0, 1) * (t > .5f ? ex2((.5f - t) * 9.f) : 1.f); break; }
                 case X_LASER: v->ph[0] = wrap(v->ph[0] + (90.f + 5200.f * ex2(-t * 13.f)) * ISR); a = sat(sn(v->ph[0]) * 2.f) * ex2(-t * 7.f) * .8f; break;
+                case X_LOTOM: v->ph[0] = wrap(v->ph[0] + (86.f + 95.f * ex2(-t * 26.f)) * ISR); a = sat(sn(v->ph[0]) * 1.5f) * ex2(-t * 11.f) * 1.2f; break;      /* a low tom, for the echo to carry off */
                 case X_METAL: v->ph[0] = wrap(v->ph[0] + 317.f * ISR); v->ph[1] = wrap(v->ph[1] + 523.7f * ISR); a = sn(v->ph[0] + 1.f + .6f * ex2(-t * 5.f) * sn(v->ph[1])) * ex2(-t * 5.f) + noise() * ex2(-t * 60.f) * .4f; break;
                 case X_TAPE: { float d2 = 220.f * (1.f + .12f * sn(wrap(t * 3.1f)) + .05f * sn(wrap(t * 7.3f))) * ex2(-t * .8f) * ISR; v->ph[0] = wrap(v->ph[0] + d2); a = (saw(v->ph[0], d2) * .4f + sn(v->ph[0]) * .4f) * ex2(-t * 3.f); break; }
                 case X_BURST: { float d2 = (v->f < 200.f ? v->f : 98.f) * ISR; svc_t s; svc(&s, 260.f * ex2(4.f * (t < .2f ? t * 5.f : 1.f - (t - .2f) * 4.f)), 11.f); v->ph[0] = wrap(v->ph[0] + d2); svr(&v->v1, &s, saw(v->ph[0], d2), &lo, &bp, &hp); a = sat(lo * 1.6f) * ex2(-t * 5.f) * .8f; break; }

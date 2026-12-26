@@ -10,7 +10,7 @@ class E:
         for f in('hp_left','hp_right'): getattr(x,f).restype=C.POINTER(C.c_float)
         x.hp_disp.restype=C.POINTER(C.c_int32); x.hp_state.restype=C.c_void_p
         x.hp_init(sr,seed); s.at(0) if lib in('e_FM1','e_orig') and not loop else None; x.hp_volume(.8); s.L=np.ctypeslib.as_array(x.hp_left(),(128,)); s.R=np.ctypeslib.as_array(x.hp_right(),(128,)); s.ms=0.; s.work=True
-        if (lib.endswith('FM1') or lib.endswith('v14')) and not little:
+        if (lib.endswith('FM1') or lib[-3:] in('v14','v15')) and not little:
             f=x.hp_restore
             def off(): r=f(); b=C.c_ubyte.from_address(x.hp_state()+4+7570+5); b.value=b.value or 2; return r
             x.hp_restore=off
@@ -25,7 +25,7 @@ class E:
             if s.fm1 and s.work: s.x.hp_work(int(s.ms))
         return np.concatenate(o,1) if o else np.zeros((2,0))
     def at(s,v): [s.x.hp_fx_at(m,v) for m in range(11)]      # when effects start: most tests want them at once (0), not with the loop
-    def d(s): return list(s.x.hp_disp()[:138])
+    def d(s): return list(s.x.hp_disp()[:143])
     def st(s): return C.string_at(s.x.hp_state(),s.x.hp_state_size())
     def tap(s,b): s.x.hp_button(b,1); s.run(.05); s.x.hp_button(b,0)
     def lp(s): b=s.st(); return b[4:-8]

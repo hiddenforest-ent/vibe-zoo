@@ -42,7 +42,7 @@ for L in(4,16,32,64):
     q=max(L,16)
     for m in LOOP+ONCE+(FILL,DROP):
         for at in(2,9,q-3,q-1):
-            e=X(0,L); e.run(.5); e.to(at); e.x.hp_move(m,1); e.run(.02); assert e.d()[1]==at; e.x.hp_move(m,0); s0=None; off=None; want={**{k:0 for k in LOOP},**{k:(at+1)%q for k in ONCE},FILL:q-16 if at<q-16 else (at+1)%q if at<q-1 else (0 if q==16 else q-16),DROP:0}[m]
+            e=X(0,L); e.run(.5); e.to(at); e.x.hp_move(m,1); e.run(.02); assert e.d()[1]==at; e.x.hp_move(m,0); s0=None; off=None; want={**{k:0 for k in LOOP},**{k:(at+1)%q for k in ONCE},ROLL:(at//16+1)*16%q,FILL:q-16 if at<q-16 else (at+1)%q if at<q-1 else (0 if q==16 else q-16),DROP:0}[m]
             if m!=DROP and m not in ONCE and at<q-1 and want!=(at+1)%q: assert e.wait(m) and not e.on(m),(L,NAME[m],at)
             p=e.d()[1]; n=0
             while n<9000 and s0 is None:
@@ -54,8 +54,8 @@ for L in(4,16,32,64):
             if m==FILL:
                 while e.on(m): e.run(.003)
                 e.d()[1]%q==0 or ok(0,L,at,'FILL ends as the loop comes round',e.d()[1])
-ok(1,'loops of a beat, 1, 2 and 4 bars: STUTTER, TAPE STOP, ECHO and NO KICK on the next step, FILL for the last bar, all others as the loop comes round')
-e=X(0,16); e.len(2,64); e.run(.5); e.to(5); e.fx(ROLL); e.to(0); ok(e.on(ROLL),'a longer part that is off does not count'); e.fx(ROLL); e.run(.2); ok(not e.on(ROLL),'a tap switches it off at once')
+ok(1,'loops of a beat, 1, 2 and 4 bars: STUTTER, TAPE STOP, ECHO and NO KICK on the next step, FILL for the last bar, ROLL with the next bar, all others as the loop comes round')
+e=X(0,16); e.len(2,64); e.run(.5); e.to(5); e.fx(LOW); e.to(0); ok(e.on(LOW),'a longer part that is off does not count'); e.fx(LOW); e.run(.2); ok(not e.on(LOW),'a tap switches it off at once')
 print('--- waiting')
 e=X(0,64); e.run(.3); e.to(3)
 for m in(ROLL,LOW,SIG,FILL,DROP): e.fx(m); e.run(.05); a=e.wait(m); e.fx(m); e.run(.3); ok(a and not e.wait(m) and not e.on(m),NAME[m],'a second tap calls it off')
@@ -64,8 +64,17 @@ e.fx(DROP); e.to(0); e.run(.1); ok(e.d()[38]>>16&3==1 and e.wait(DROP) and e.d()
 e.to(8); e.fx(ECHO); e.run(.3); e.fx(ROLL); e.fx(LOW); e.x.hp_move(LOW,1); e.x.hp_button(OCTM,1); e.x.hp_button(OCTM,0); e.x.hp_move(LOW,0); ok(e.wait(LOW) and e.wait(ROLL),'one that waits can still be set'); e.to(0); e.run(.05); ok(e.on(LOW) and e.on(ROLL) and e.on(ECHO) and e.x.t_fx(0,LOW)==1,'several at the same time'); e.fx(DROP); e.to(60); e.to(1); ok(not e.d()[42],'DROP! clears them all')
 e.to(8); e.fx(ROLL); e.tap(10); e.run(.2); e.tap(10); e.run(9); ok(not e.on(ROLL),'stopping calls off what waits')
 e.to(8); e.x.hp_move(ROLL,1); e.run(.1); e.x.hp_button(8,1); e.run(2.2); e.x.hp_button(8,0); e.x.hp_move(ROLL,0); e.run(9); ok(not e.on(ROLL) and e.d()[136],'little hands mode switched on meanwhile: nothing starts'); e.x.hp_button(8,1); e.run(2.2); e.x.hp_button(8,0)
-e.x.hp_move(ECHO,1); e.run(.1); e.x.hp_move(NOK,1); e.run(.1); e.x.hp_move(ECHO,0); e.run(.2); ok(e.on(ECHO) and not e.on(NOK) and e.d()[135]&255==NOK+1,'two keys: each starts with its own finger'); e.x.hp_move(NOK,0); e.run(.2); ok(e.on(NOK),'and the other')
 k=e.d()[23:27]; e.x.hp_turn(4,9,0); k2=e.d()[23:27]; e.x.hp_move(DROP,1); e.run(.6); e.x.hp_move(DROP,0); ok(e.d()[23:27]==k2,'DROP! held a little longer'); e.to(1); ok(e.d()[24]!=k2[1],'puts TONE and REVERB back as it lands')
+def lands(e):      # when DROP! lands, in steps from now
+    p=e.d()[1]; n=0
+    while e.wait(DROP) or e.d()[38]>>17:
+        e.run(.003); q=e.d()[1]; n+=(q-p)%64; p=q
+        if n>200: return -1
+    return n
+for at,roll,drop in((3,16,64),(20,32,64),(35,48,64),(50,64,128),(62,64,128)):
+    e=X(0,64); e.run(.5); e.to(at); e.fx(ROLL); e.fx(DROP); e.run(.02); n=e.d()[137]; left=n>>16; w=n>>12&15; e.to(roll%64); on=e.on(ROLL) and e.wait(DROP); m=lands(e); ok(on and w==DROP+1 and abs(left-(drop-at))<2 and roll+m in(drop,drop+1) and not e.on(ROLL),'ROLL and DROP! in step',at+1,'of 64: the roll at',roll,'the drop at',roll+m,'and the screen says in',left)
+e=X(0,64); e.run(.5); e.to(20); e.fx(DROP); e.fx(ROLL); e.to(32); ok(e.on(ROLL),'DROP! first, then ROLL: the roll starts with the bar'); e.to(0); e.run(.1); ok(not e.on(ROLL) and not e.wait(DROP),'and the drop ends it')
+e=X(0,16); e.run(.5); e.to(5); e.fx(ROLL); e.fx(DROP); e.to(16); a=e.on(ROLL); e.to(24); b=e.on(ROLL); e.to(32); e.run(.05); ok(a and b and not e.on(ROLL),'a loop of one bar: a bar of the roll, then the drop')
 print('--- in clips')
 def shelf(e,f): e.tap(7); e.run(.1); [e.x.hp_turn(2,1,0) for i in range((f-e.d()[61])%7)]; e.run(.1); return [i for i in range(16) if e.d()[51]>>i&1]
 e=X(2,16); e.run(.3); [e.to(0) for i in range(2)]; e.to(60); e.fx(BUILD); e.fx(ECHO); e.to(20); e.fx(FILL); e.to(36); e.fx(DROP); e.to(60); e.to(2); e.tap(11); e.run(.3)

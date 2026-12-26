@@ -180,6 +180,13 @@ static const patch_t PATCH3[4][4] = {
   {"ACID DRIP", T_303, {1.f, 1.6f, .8f}, .001f, .1f, 0, .04f, 700.f, 14.f, 3.6f, .035f, .3f, 1.5f, .28f, .5f, .24f, 0, 0},
   {"GULP 303", T_303, {.8f, 2.2f, .4f}, .002f, .18f, .1f, .04f, 1500.f, 12.f, -2.6f, .07f, .3f, 1.7f, .26f, .4f, .2f, 0, 0},
   {"RIBBIT 303", T_303, {0, 2.6f, .5f}, .002f, .26f, .3f, .05f, 600.f, 13.f, 2.f, .1f, .3f, 1.8f, .22f, .4f, .2f, 0, 0, 1.8f}}};
+/* Sssven's candy since 26 December, in place of steel hits and pings: a dark stab, a tom and a knock on wood that trail off in the echo, and a short dusty stab */
+static const patch_t PATCH4[4] = {
+  {"DUB ECHO", T_SAW, {3.f, 12.f, 0, .3f, 0, 0}, .003f, .13f, 0, .09f, 420.f, 1.4f, 1.9f, .08f, .3f, 1.6f, .2f, .6f, .4f, .6f, 0},
+  {"TOM ECHO", T_FM, {.5f, 1.2f, .05f, 0, 0, 0}, .001f, .12f, 0, .08f, 900.f, .8f, .6f, .05f, .2f, 1.5f, .34f, .55f, .34f, .3f, 0},
+  {"DUST STAB", T_SAW, {4.f, 34.f, 0, .3f, 0, 0}, .002f, .09f, 0, .06f, 700.f, 1.2f, 1.4f, .06f, .3f, 2.2f, .15f, .4f, .34f, .8f, 0},
+  {"WOOD ECHO", T_HARM, {1.f, 0, .3f, 0, .06f, 0}, .001f, .05f, 0, .05f, 1500.f, .8f, .8f, .03f, .2f, 1.4f, .4f, .58f, .36f, .3f, 0}};
+#include "trim4.h"
 #include "trim2.h"
 #include "trim3.h"
 /* how much to turn each one up or down so they all sit at the level of Tusk's: made by level.mjs */

@@ -9,6 +9,8 @@
 #include "../app/dsp.h"
 static int snares;                                  /* how many snares were hit, for roll.py */
 #define drum_hit(d, v) (snares += (d) == D_SNARE, drum_hit(d, v))
+float t_log[4096]; int t_n;                         /* the notes as they sound: layer * 1000 + pitch */
+#define note_on(l, p, m, ...) (t_log[t_n++ & 4095] = (float)(l) * 1000.f + (m), note_on(l, p, m, __VA_ARGS__))
 #include "../app/hp.c"
 #ifdef HP_FM1
 _Static_assert(sizeof(loop_t) == 7570 && sizeof S == 7584, "saved clips and loops count on these sizes");

@@ -43,7 +43,7 @@ static int h_pack(heap_t *h, const u8 *head, u32 hn_, const void *p, u32 n)     
 }
 
 /* ---- new riffs, turned back: the last 12 of each layer (the sound's). Entries with one number were changed at one go, and are forgotten at one go too */
-typedef struct { u8 prog[4], pump, ed, full, sty, bank, len, neat, none; } hh_t;                       /* what goes with a riff or a beat */
+typedef struct { u8 prog[4], pump, ed, full, sty, bank, len, neat, soft, none; } hh_t;                       /* what goes with a riff or a beat */
 static u8 hist_m[16384] POOL; static hp_ent hist_e[NL * NH]; static u8 hist_i[NL][NH]; static u32 hist_s[NL][NH];
 static heap_t hist = {hist_m, sizeof hist_m, 0, hist_e, NL * NH};
 static void hist_drop(int l) { int i; h_free(&hist, hist_i[l][0]); for (i = 1; i < hn[l]; i++) { hist_i[l][i - 1] = hist_i[l][i]; hist_s[l][i - 1] = hist_s[l][i]; } hn[l]--; }

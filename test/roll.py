@@ -85,7 +85,7 @@ for i in range(600):
 x.hp_button(ARP,1); e.run(1); x.hp_button(5,1); e.run(1.5); x.hp_button(5,0); x.hp_button(ARP,0); ok(e.d()[136]==1,'a whole hand on the buttons does not switch it')
 e.tap(6); e.run(9,False); h=copy(e); ok(h.r==1 and h.d()[136]==1,'still on after switching off and on')
 if os.path.exists(H+'/e_FM1v12.so'): ok(copy(e,'e_FM1v12').r==1,'version 1.0 can read what this one saved')
-x.hp_move(2,1); x.hp_button(ARP,1); e.run(2.2); x.hp_button(ARP,0); x.hp_move(2,0); e.run(.1); ok(not e.d()[136] and not e.d()[6],'off again; a key held across it is let go'); e.fx(STUT); e.run(.3); ok(e.on(STUT),'the effects are back'); e.fx(STUT); e.tap(ARP); ok(e.d()[31:33]==[7,8],'a tap says to hold it')
+x.hp_move(2,1); x.hp_button(ARP,1); e.run(2.2); x.hp_button(ARP,0); x.hp_move(2,0); e.run(.1); ok(not e.d()[136] and not e.d()[6],'off again; a key held across it is let go'); e.fx(STUT); e.run(.3); ok(e.on(STUT),'the effects are back'); e.fx(STUT); e.tap(ARP); ok(e.d()[31:33]==[43,1],'a tap is for the mixer')
 e=X(0,1,little=True); e.run(1); ok(e.d()[136]==1,'on from the first start'); e.x.hp_move(0,1); e.run(.1); ok(not e.d()[42] and e.d()[6],'so a black key plays a note'); e.x.hp_move(0,0); e.run(8,False); h=copy(e,little=True); ok(h.r==1 and h.d()[136]==1,'and at the next')
 h.x.hp_button(ARP,1); h.run(2.2); h.x.hp_button(ARP,0); ok(h.d()[136]==0 and h.d()[31:33]==[40,0],'switched off'); h.run(8,False); h=copy(h,little=True); ok(h.r==1 and h.d()[136]==0,'and that is kept over a power off'); h.tap(6); h.tap(6); h.x.hp_turn(2,1,0); h.x.hp_turn(1,2,0); h.run(8,False); h=copy(h,little=True); ok(h.d()[136]==0,'also after another animal and song')
 if os.path.exists(H+'/e_FM1v12.so'):
